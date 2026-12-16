@@ -1,6 +1,6 @@
 # Darian’s Direct Cargo Relay changelog
 
-## Unreleased
+## 0.1.17
 
 - Renamed “Light yellow-green” to “Lime” in **Icon color**. The color and saved preferences stay the same.
 
