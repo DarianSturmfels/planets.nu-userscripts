@@ -1,5 +1,9 @@
 # Darian’s Direct Cargo Relay changelog
 
+## Unreleased
+
+- Renamed “Light yellow-green” to “Lime” in **Icon color**. The color and saved preferences stay the same.
+
 ## 0.1.16
 
 - Added `@homepageURL` for the [project guide](https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay) and `@supportURL` for [feedback and bug reports](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback).

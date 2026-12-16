@@ -35,7 +35,7 @@ The client may keep local edits in its turn cache. Reload the game to start over
 
 In both **Modern** and **Classic**, select **DirectCargoRelay** directly below **Game Settings** in the left dashboard menu. If the sidebar is hidden, look for the shortcut at the start of the overview.
 
-In **Icon color**, choose light yellow-green (default), cyan or Planets.nu gray. Your choice applies to all games in this browser. The installed script version appears at the bottom left of the dialog, next to **Done**.
+In **Icon color**, choose Lime (default), cyan or Planets.nu gray. Your choice applies to all games in this browser. The installed script version appears at the bottom left of the dialog, next to **Done**.
 
 ## Capacity and possible losses
 

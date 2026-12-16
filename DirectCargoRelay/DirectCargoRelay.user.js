@@ -387,7 +387,7 @@
     // One browser-local preference shared by all games. No game orders or account settings.
     const colorKey = ID + '.iconColor';
     const palette = new Map([
-      ['lime', ['Light yellow-green', '#dbff87']],
+      ['lime', ['Lime', '#dbff87']],
       ['cyan', ['Cyan', '#00ffff']],
       ['native', ['Planets.nu gray', '#99cccc']]
     ]);
