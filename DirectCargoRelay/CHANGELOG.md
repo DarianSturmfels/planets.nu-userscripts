@@ -1,5 +1,10 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 0.1.16
+
+- Added `@homepageURL` for the [project guide](https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay) and `@supportURL` for [feedback and bug reports](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback).
+- Updated the version shown in the offline demo and the **Icon color** dialog. Transfer behavior is unchanged.
+
 ## 0.1.15
 
 - Added the installed script version at the bottom of the **Icon color** dialog. Include this version when reporting a problem.

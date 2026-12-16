@@ -1,8 +1,10 @@
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      0.1.15
+// @version      0.1.16
 // @author       Darian_Sturmfels
+// @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
+// @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
 // @license      Apache-2.0
 // @description  Use one of your ships to send cargo and fuel from your planet to another player’s ship in a single Planets.nu transfer order.
 // @match        https://planets.nu/*
@@ -413,7 +415,7 @@
     root.append(prefs);
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '0.1.15');
+    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '0.1.16');
     const choices = $('#choices');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');
