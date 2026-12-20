@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      0.1.17
+// @version      0.1.18
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -127,6 +127,18 @@
       ammo ? [...cargo,'ammo'].map(k=>s[k]) : null,money ? s.megacredits : null]);
     return {...c,before,pool,ammo,money,type,tid,pending,stamp};
   }
+  // A failed transfer can come back to this ship. Scheduled goods are already
+  // off the ship, so count only the cargo and ammunition still on board.
+  function relaySpace(g,ship) {
+    const hull = g.getHull(ship.hullid);
+    const hold = [...cargo,'ammo'];
+    const room = count(hull?.cargo) && hold.every(k => count(ship[k]))
+      ? Math.max(0,hull.cargo - sum(ship,hold)) : null;
+    const fuelRoom = count(hull?.fueltank) && count(ship.neutronium)
+      ? Math.max(0,hull.fueltank - ship.neutronium) : null;
+    return {room,fuelRoom};
+  }
+
   // Cargo and fuel have separate limits. Only our own orders at this location
   // can be reserved here. Without full target data, Max is an upper bound:
   // even a quantity below the displayed limit may exceed the actual free space.
@@ -141,7 +153,14 @@
     const known = !!t.fullinfo && [...group,fuel].every(k => count(t[k]));
     const used = known ? sum(t,group) : 0, usedFuel = known ? t.neutronium : 0;
     return {known, reserved,reservedFuel, used,usedFuel, cargo:h.cargo, tank:h.fueltank,
+      relay:relaySpace(a.g,a.s),
       room:h.cargo-used-reserved, fuelRoom:h.fueltank-usedFuel-reservedFuel};
+  }
+  // The shortfall describes a complete return, not a predicted loss. The
+  // host may trim existing cargo as well as the returned goods.
+  function returnShortfall(amount,free) {
+    if (!count(amount) || !amount) return 0;
+    return free === null ? null : Math.max(0,amount-free);
   }
   // One relay can have only one destination. Switching targets starts an
   // empty draft and requires confirmation before replacing the previous order.
@@ -154,13 +173,17 @@
     const load = sum(qty,cargo) + a.ammo;
     const total = load + qty[fuel] + a.money;
     const over = (load>0 && load>cap.room) || (qty[fuel]>0 && qty[fuel]>cap.fuelRoom);
+    const cargoGap = returnShortfall(load,cap.relay.room);
+    const fuelGap = returnShortfall(qty[fuel],cap.relay.fuelRoom);
+    const atRisk = cargoGap !== 0 || fuelGap !== 0;
+    const confirmRisk = over || (!cap.known && atRisk);
     let error = '';
     if (replace && (a.ammo || a.money)) error = 'To change the target, first remove ammunition and MegaCredits from the order in the standard transfer dialog.';
     else if (goods.some(k => !count(qty[k]) || qty[k]>a.pool[k] || (!a.keys.includes(k) && qty[k]!==0)))
       error = 'Enter whole numbers up to the available stock.';
     else if (replace && !total) error = 'Enter quantities for the new target ship.';
     else if (!replace && goods.every(k => qty[k] === a.before[k])) error = 'No changes yet.';
-    return {load,total,over,error};
+    return {load,total,over,cargoGap,fuelGap,atRisk,confirmRisk,error};
   }
 
   // Cancellation uses the original saved order even after the player changes
@@ -173,7 +196,7 @@
     if (!a.local && (g.saveInProgress > 0 || g.disconnect)) throw Error('The game client is still saving or is offline. Try again.');
     return c;
   }
-  function commit(d, allowReplace, allowOver, done) {
+  function commit(d, allowReplace, acceptRisk, done) {
     const {a,t,qty} = d;
     const c = validate(a);
     if (!c.targets.includes(t) || [t.id,t.ownerid,t.hullid].join('/') !== d.recipient ||
@@ -182,7 +205,8 @@
     const check = inspect(d);
     if (check.error) throw Error(check.error);
     if (d.replace && !allowReplace) throw Error('Confirm the change of target ship.');
-    if (check.over && !allowOver) throw Error('Capacity exceeded. Reduce the quantities or confirm the overload.');
+    if (check.confirmRisk && !acceptRisk)
+      throw Error('Reduce the amounts or confirm the transfer risk.');
     if (!check.total) throw Error('Use Cancel transfer to remove this order.');
     saveOrder(a,qty,t.id,done);
   }
@@ -289,7 +313,8 @@
     #notice{position:fixed;z-index:2147483600;box-shadow:0 2px 14px #000b}
     #notice{top:12%;left:50%;transform:translateX(-50%);background:#12354a;padding:12px 20px;border-radius:6px;border:1px solid #72dfeb;max-width:88vw;white-space:normal}
     #stats{display:flex;flex-wrap:wrap;gap:10px 24px;margin:14px 0 4px;color:#74e4e6;font-weight:600}
-    #details{margin:4px 0 14px}
+    #details{margin:4px 0 10px}
+    #relaySpace{color:#c0d8e9;font-size:13px;margin:0 0 10px}
     .row{display:grid;grid-template-columns:104px 74px 1fr 78px 1fr 47px;gap:7px;align-items:center;padding:7px 0;border-top:1px solid #243b50}
     .row > :nth-child(2){text-align:right;padding-right:4px}
     .row .step{display:flex;gap:3px}
@@ -303,7 +328,11 @@
     .row.changed input{color:#80f0d7;border-color:#41b6b0}
     .row small{text-align:center}
     .row.head{padding:5px 0;color:#a6bfd6;font-size:12px}
-    #prompt,#warn{display:block;color:#ffcb84;background:#31281e;border-radius:5px;padding:9px 10px;margin-top:8px}
+    #prompt,#warn{display:block;color:#ffcb84;background:#31281e;border-radius:5px;padding:9px 10px;margin-top:8px;font-size:13px}
+    #warn{border-left:3px solid #ffb765}
+    #warn strong,#confirmRisk{display:block}
+    #confirmRisk{margin-top:7px;cursor:pointer;font-weight:600}
+    #riskText{white-space:pre-line}
     input[type=checkbox]{accent-color:#58d4da;vertical-align:middle}
     footer{border-top:1px solid #29415b;flex-wrap:wrap}
     #status{flex:1;min-width:120px}
@@ -361,10 +390,14 @@
           <section id="editor" hidden>
             <div id="stats"><span id="hold"></span><span id="tank"></span></div>
             <div id="details"></div>
+            <div id="relaySpace"></div>
             <div class="row head"><span>Resource</span><span>On planet</span><small>Return to planet</small><small>Amount</small><small>Send to ship</small><small>Fill</small></div>
             <div id="rows"></div>
             <label id="prompt" hidden><input type="checkbox" id="replace"> <span id="replaceText"></span></label>
-            <label id="warn" hidden><input type="checkbox" id="over"> Capacity exceeded. Allow the overload even though some cargo or fuel may be lost.</label>
+            <div id="warn" hidden>
+              <div aria-live="polite" aria-atomic="true"><strong id="riskTitle"></strong><div id="riskText"></div></div>
+              <label id="confirmRisk"><input type="checkbox" id="over" aria-describedby="riskText"> I accept the risk of loss.</label>
+            </div>
           </section>
         </main>
         <footer><button type="button" id="clear" disabled>Clear draft</button><span id="status" role="status"></span><button id="reset">Reset</button>
@@ -415,7 +448,7 @@
     root.append(prefs);
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '0.1.17');
+    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '0.1.18');
     const choices = $('#choices');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');
@@ -596,11 +629,38 @@
       wrap.title = max.title = reason || 'Add as much of this resource as the available stock and capacity allow.';
       max.setAttribute('aria-description',wrap.title);
     }
+    function showRisk(d,check) {
+      const {cap,a} = d;
+      const {over,atRisk,confirmRisk,cargoGap,fuelGap} = check;
+      const space = n => n === null ? 'unknown' : fmt(n)+' KT';
+      $('#relaySpace').textContent = 'Free on relay · Cargo '+space(cap.relay.room) +
+        (a.keys.includes(fuel) ? ' · Fuel '+space(cap.relay.fuelRoom) : '');
+      $('#warn').hidden = !over && !atRisk;
+      $('#confirmRisk').hidden = !confirmRisk;
+      if (!confirmRisk) $('#over').checked = false;
+      if (!over && !atRisk) return;
+      $('#riskTitle').textContent = over ? 'Target capacity exceeded' :
+        cap.known ? 'Limited space for returns' : 'Target load unknown · Risk of loss';
+      const lines = [];
+      if (over) lines.push('The target cannot take the full order at the displayed limits. Excess cargo or fuel may be lost.');
+      if (atRisk) {
+        const gaps = [];
+        if (cargoGap === null) lines.push('Free cargo space on the relay is unknown.');
+        else if (cargoGap) gaps.push(fmt(cargoGap)+' KT of cargo');
+        if (fuelGap === null) lines.push('Free tank space on the relay is unknown.');
+        else if (fuelGap) gaps.push(fmt(fuelGap)+' KT of fuel');
+        if (gaps.length) lines.push('If the entire order comes back, '+gaps.join(' and ')+' will not fit on the relay.');
+        if (cargoGap !== 0) lines.push('You may lose cargo already on board as well as returned cargo.');
+        if (fuelGap !== 0) lines.push('Excess fuel may be lost.');
+      }
+      $('#riskText').textContent = lines.join('\n');
+    }
     function refresh() {
       const d = current;
       if (!d) return;
       const {a,cap,qty,replace} = d;
-      const {load,over,error,total} = inspect(d);
+      const check = inspect(d);
+      const {load,confirmRisk,error,total} = check;
       for (const k of a.keys) {
         const {rest,input,row} = fields[k];
         updateMax(d,k,load);
@@ -618,10 +678,9 @@
       if (a.g.gameUsesFuel() && !a.s.neutronium && !qty[fuel] && total) info.push('Warning! The relay ship needs fuel to transfer cargo.');
       $('#details').textContent = info.join(' ');
       $('#prompt').hidden = !replace || !!(a.ammo || a.money);
-      $('#warn').hidden = !over;
-      if (!over) $('#over').checked = false;
+      showRisk(d,check);
       const message = error || (replace && !$('#replace').checked ? 'Confirm the change of target ship.' :
-        over && !$('#over').checked ? 'Review the overload warning.' : '');
+        confirmRisk && !$('#over').checked ? 'Review the transfer risk.' : '');
       $('#clear').disabled = busy || (!a.pending && a.keys.every(k=>qty[k]===0));
       $('#apply').disabled = !!message || busy || !total;
       // When all fields are zero the dedicated cancellation control suffices.
@@ -702,7 +761,7 @@
         note.hidden = !base.pending;
         note.textContent = base.pending ? (base.local ? 'Cancel transfer removes the order locally (' :
           'Cancel transfer immediately removes the saved order (')+destination+
-          '). Cargo and fuel return to the planet.' +
+        '). Cargo and fuel go to the planet, even if they came from the relay. The relay is not refueled.' +
           (base.ammo || base.money ? ' Ammunition and MegaCredits return to the relay.' : '') : '';
         $('#clear').textContent = base.pending ? 'Cancel transfer' : 'Clear draft';
         $('#clear').title = base.pending ? note.textContent : 'Set all unsaved quantities to zero without saving.';

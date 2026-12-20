@@ -2,13 +2,15 @@
 
 [Install on Greasy Fork](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay) · [Report a problem](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback) · [Apache 2.0](LICENSE)
 
-To try a transfer with sample data, download [the offline demo](demo.html) and open it in a browser. You can compare the current turn with a prediction without signing in to a game.
+To try a transfer with sample data, download [the offline demo](demo.html) and open it in a browser. You can compare the current turn with a prediction without signing in to a game. Select **Return risk · cargo and fuel** to test a relay with a nearly full tank and a clan on board.
+
+To run the automated checks, use `node --test tests/transfers.test.cjs` in the DirectCargoRelay directory with Node.js 20 or later. The tests use sample data and never connect to a game.
 
 ## Send cargo through a small ship in one order
 
 Darian’s Direct Cargo Relay lets you send resources from your planet to another player’s ship at the same location. One of your ships acts as the relay. You can enter the full amount at once, even when it exceeds the relay’s cargo capacity.
 
-For example, to send 1,200 KT of Duranium through a Neutronic Fuel Carrier with a 2 KT hold, click **+1000** once and **+100** twice. The script creates one transfer order. The relay’s own cargo stays on board.
+For example, to send 1,200 KT of Duranium through a Neutronic Fuel Carrier with a 2 KT hold, click **+1000** once and **+100** twice. This creates one transfer order and leaves the relay’s own cargo on board for now. If delivery fails, returned cargo can overload the relay and cause the loss of goods already on board.
 
 ## Getting started
 
@@ -17,7 +19,7 @@ Install the script with a userscript manager such as Tampermonkey and reload [Pl
 1. Open the current turn, a past turn or a predicted turn. Select one of your ships at your own planet with an eligible foreign ship present.
 2. In the ship’s bottom toolbar, click the **globe with the up arrow** next to the standard unload icon. The tooltip reads **DirectCargoRelay**.
 3. Choose the target ship. Enter whole numbers, use the 1, 10, 100 and 1,000 step buttons, or click **Max** for a resource.
-4. Review the amounts and any warnings. In a live turn, click **Apply** to save the order through the game client. In a simulation, click **Apply locally**.
+4. Check the target limits and **Free on relay**. If prompted, reduce the amounts or tick **I accept the risk of loss**. In a live turn, click **Apply** to save the order through the game client. In a simulation, click **Apply locally**.
 
 The dialog supports Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans where available.
 
@@ -41,7 +43,17 @@ In **Icon color**, choose Lime (default), cyan or Planets.nu gray. Your choice a
 
 **Max** uses the available stock and the estimated free space on the target. Fuel has a separate tank. Other resources share the cargo hold. The calculation accounts for your other pending transfers to that ship at the same location.
 
-**If the target’s load is unknown, the displayed limits are upper bounds.** Check free space with the recipient. Even an order below the displayed limit may exceed the actual space available. The dialog asks for confirmation if you exceed the displayed capacity. Excess cargo or fuel may be lost.
+**Max is an upper bound when the target’s load is unknown.** Check available space with the recipient. A target that looks empty may already be carrying cargo or fuel.
+
+**Free on relay** shows how much the relay could take back right now. Ammunition uses cargo space. Fuel only fits in the tank. If a foreign transfer fails, returned cargo may overload the relay. The host can then reduce both the returned cargo and the cargo already on board. Excess fuel may also be lost.
+
+The warning shows how much would **not fit if the entire order came back**. This is a capacity estimate, not a prediction of how much will be lost. For example, a 1,200 KT order and a relay with 2 KT free leave a shortfall of 1,198 KT on a full return.
+
+- If the target’s load is unknown and the relay cannot take back the full order, you must confirm the risk. This also applies if the relevant free space on the relay cannot be verified.
+- If the order exceeds the displayed target limits, confirmation is always required.
+- If the target’s visible load leaves enough space, the relay warning is advisory. You can still send more than the relay can hold.
+
+Editing amounts, resetting the draft or changing targets clears the risk confirmation. The same checks apply in local simulations.
 
 ## Changing or canceling an order
 
@@ -49,9 +61,9 @@ Each relay ship can have one destination at a time. Review the existing order an
 
 - **Clear draft** sets all unsaved amounts to zero when there is no saved order. It sends nothing to the game.
 - **Cancel transfer** immediately cancels this relay’s entire pending order with one click. In a simulation, it only changes the local copy. No second click on **Apply** is needed. The saved destination is shown above the resource list, even if you have selected a different target. Unsaved edits are discarded.
-- Cargo and fuel in the canceled order return to your planet. Ammunition and MegaCredits from the standard transfer dialog return to the relay. If they do not fit, the order stays intact.
+- **Cargo and fuel go to the planet**, even for an order placed from the ship in the standard dialog. Canceling does not refuel the relay. Ammunition and MegaCredits from the standard transfer dialog return to the relay. If they do not fit, the order stays intact.
 - **Reset** restores the starting amounts for the selected target. **Close** or **Esc** discards your edits and leaves any saved order intact.
-- **Apply** saves the amounts shown. Reducing an amount returns the difference to your planet. Changing targets requires confirmation. Remove ammunition and MegaCredits in the standard transfer dialog before switching targets.
+- **Apply** saves the amounts shown. Reducing an amount or replacing an order returns unused cargo and fuel to the planet. Changing targets requires confirmation. Remove ammunition and MegaCredits in the standard transfer dialog before switching targets.
 
 Only pending orders can be canceled. Transfers already processed by the host cannot be reversed.
 

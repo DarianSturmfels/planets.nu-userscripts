@@ -1,5 +1,12 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 0.1.18
+
+- Show free cargo and tank space on the relay and how much would not fit if the entire order came back. A return can also put existing cargo at risk.
+- Require confirmation when the target load is unknown and the relay may not have room for a full return. Keep the existing confirmation for orders above the target limits.
+- Clarify that canceling sends cargo and fuel to the planet, even for orders created from the ship.
+- Add a combined cargo and fuel scenario to the offline demo and automated transfer tests.
+
 ## 0.1.17
 
 - Renamed “Light yellow-green” to “Lime” in **Icon color**. The color and saved preferences stay the same.
