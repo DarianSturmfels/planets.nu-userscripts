@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      0.1.18
+// @version      0.1.19
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -48,6 +48,20 @@
 (() => {
   'use strict';
   const ID = 'darian-direct-cargo-relay';
+  // Exclude Horwasp combat and transport hulls as foreign recipients.
+  // Hive, Brood, Jacker and Soldier are separate from the pod check below.
+  const EXCLUDED_TARGET_HULLS = new Set([115, 117, 118, 119]);
+  const STANDARD_MC_LIMIT = 10000; // Trade stations are exempt.
+  const REFRESH_INTERVAL_MS = 500;
+  const SAVE_TIMEOUT_MS = 30000;
+  const SAVE_WARNING = 'Save not confirmed. DCR is paused for this turn. Reload the game and check the order.';
+  // A fresh server load replaces the live turn data. Reopening the dialog
+  // or visiting the Time Machine must not clear an uncertain save.
+  const uncertainTurns = new WeakSet();
+  function requireConfirmedTurn(view) {
+    if (!view.local && uncertainTurns.has(view.live)) throw Error(SAVE_WARNING);
+  }
+
   const LABEL = {neutronium:'Neutronium', duranium:'Duranium', tritanium:'Tritanium',
     molybdenum:'Molybdenum', supplies:'Supplies', clans:'Clans'};
   const goods = Object.keys(LABEL);
@@ -63,23 +77,39 @@
   const viaOK = (g,s) => s && s.id > 0 && s.ownerid === g.player.id && !g.sh.isPod(s);
   // currentTurn() always refers to "Now". A prediction also sets inHistory.
   // After returning to Now, inFuture can remain set, so check the turn itself.
+  function requireClientMethods(object, names, prefix = '') {
+    for (const name of names) {
+      if (typeof object?.[name] !== 'function') {
+        throw Error('Incompatible game client. Missing ' + prefix + name + '().');
+      }
+    }
+  }
+
   function turnView(g) {
     if (g.loadingHistory || g.resettingturn || g.replayUI?.isActive?.()) return null;
     const turn = Number(g.settings?.turn), now = Number(g.nowTurn);
+    requireClientMethods(g, ['currentTurn']);
     const live = g.currentTurn()?.rst;
     if (!live || !Number.isInteger(turn)) return null;
     const historical = g.inHistory || (g.inFuture && turn > now);
     let rst = live, mode = 'live';
     if (historical) {
       if (!Number.isInteger(now) || turn === now) return null;
-      rst = g.getCachedRst?.(turn)?.rst;
+      requireClientMethods(g, ['getCachedRst']);
+      rst = g.getCachedRst(turn)?.rst;
       if (!rst || rst === live || rst.ships === live.ships || rst.planets === live.planets) return null;
       mode = turn > now ? 'Future' : 'History';
     } else {
+      requireClientMethods(g, ['currentTurnLoaded', 'isGameFinished']);
       if (!g.currentTurnLoaded() || (Number.isFinite(now) && now !== turn) ||
           (g.inFuture && !Number.isFinite(now))) return null;
       if (g.isGameFinished()) mode = 'Finished game';
-      else if (g.readOnly || g.isAdminView || g.isMentorView || typeof g.save !== 'function') return null;
+      else if (g.readOnly || g.isAdminView || g.isMentorView) return null;
+      else requireClientMethods(g, ['save']);
+    }
+    if (!Array.isArray(rst.ships) || !Array.isArray(rst.planets) ||
+        !Array.isArray(live.ships) || !Array.isArray(live.planets)) {
+      throw Error('Incompatible game client. Missing ship or planet list.');
     }
     if ((rst.settings && Number(rst.settings.turn) !== turn) ||
         (rst.player && rst.player.id !== g.player.id) ||
@@ -91,14 +121,18 @@
         g.editmode || g.transferScreenOpen || g.moreOpen) return null;
     const view = turnView(g);
     if (!view) return null;
+    requireClientMethods(g, ['getShip', 'planetAt', 'shipsAt', 'getHull', 'gameUsesFuel']);
+    requireClientMethods(g.sh, ['isPod'], 'sh.');
+    if (g.player.raceid !== 12) requireClientMethods(g, ['gameUsesSupplies']);
     const s = g.shipScreen.ship;
     if (!viaOK(g,s) || g.getShip(s.id) !== s) return null;
     const p = g.planetAt(s.x,s.y);
     if (!p || p.ownerid !== s.ownerid || p.id <= 0 || !sameSpot(s,p)) return null;
     const here = g.shipsAt(s.x,s.y);
+    if (!Array.isArray(here)) throw Error('Incompatible game client. Expected a list of nearby ships.');
     const targets = here.filter(t => t.id > 0 && t.ownerid > 0 && t.ownerid !== s.ownerid &&
       !t.fakeid && !t.iscloaked && sameSpot(s,t) && !g.sh.isPod(t) &&
-      ![115,117,118,119].includes(t.hullid) && g.getHull(t.hullid));
+      !EXCLUDED_TARGET_HULLS.has(t.hullid) && g.getHull(t.hullid));
     if (!targets.length) return null;
     const keys = goods.filter(k => k === fuel ? g.gameUsesFuel() :
       k === 'clans' || (g.player.raceid !== 12 && (k !== 'supplies' || g.gameUsesSupplies())));
@@ -144,10 +178,15 @@
   // even a quantity below the displayed limit may exceed the actual free space.
   function capacity(a,t) {
     const h = a.g.getHull(t.hullid);
-    if (!count(h.cargo) || !count(h.fueltank)) throw Error('The target ship’s capacity is unknown.');
+    if (!count(h?.cargo) || !count(h?.fueltank)) throw Error('The target ship’s capacity is unknown.');
     const otherOrders = a.here.filter(v => v !== a.s && v.ownerid === a.s.ownerid &&
       v.transfertargettype === 2 && v.transfertargetid === t.id);
     const group = [...cargo,'ammo'];
+    for (const ship of otherOrders) {
+      if (['ammo', ...goods].some(k => !count(ship['transfer'+k] ?? 0))) {
+        throw Error('Check the other transfer orders for this ship in the standard dialog.');
+      }
+    }
     const reserved = otherOrders.reduce((n,v) => n + sum(v,group,'transfer'),0);
     const reservedFuel = otherOrders.reduce((n,v) => n + (v.transferneutronium || 0),0);
     const known = !!t.fullinfo && [...group,fuel].every(k => count(t[k]));
@@ -176,7 +215,9 @@
     const cargoGap = returnShortfall(load,cap.relay.room);
     const fuelGap = returnShortfall(qty[fuel],cap.relay.fuelRoom);
     const atRisk = cargoGap !== 0 || fuelGap !== 0;
-    const confirmRisk = over || (!cap.known && atRisk);
+    // A small relay is the normal use case. Return space is advisory,
+    // even if the recipient's load is hidden. Only target overflow needs consent.
+    const confirmRisk = over;
     let error = '';
     if (replace && (a.ammo || a.money)) error = 'To change the target, first remove ammunition and MegaCredits from the order in the standard transfer dialog.';
     else if (goods.some(k => !count(qty[k]) || qty[k]>a.pool[k] || (!a.keys.includes(k) && qty[k]!==0)))
@@ -189,6 +230,7 @@
   // Cancellation uses the original saved order even after the player changes
   // the selected destination. A draft never supplies the quantities to refund.
   function validate(a) {
+    requireConfirmedTurn(a);
     const g = client(), c = context(g);
     if (!c || g !== a.g || c.s !== a.s || c.p !== a.p ||
         c.mode !== a.mode || c.rst !== a.rst || c.live !== a.live || snapshot(c).stamp !== a.stamp)
@@ -222,7 +264,7 @@
         throw Error('Free enough cargo space on the relay for the ammunition first.');
     }
     if (a.money && (!count(a.s.megacredits) || !count(a.s.megacredits+a.money) ||
-        (a.s.megacredits+a.money > 10000 && !a.g.isTradeStationHull?.(a.s.hullid))))
+        (a.s.megacredits+a.money > STANDARD_MC_LIMIT && !a.g.isTradeStationHull?.(a.s.hullid))))
       throw Error('Free enough room on the relay for the MegaCredits first.');
     saveOrder(a,dict(()=>0),0,done);
   }
@@ -263,20 +305,35 @@
       }
       [s.changed,p.changed,s.transfertargettype,s.transfertargetid] = old;
     };
-    // Restore local values on immediate rejection. If a save was dispatched
-    // but remains unconfirmed, ask the player to reload before trying again.
+    // Only undo an immediate refusal. After dispatch, a lost response does
+    // not tell us whether the host received the order. Leave autosave alone.
+    let settled = false;
+    let timeout;
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      if (timeout !== undefined) clearTimeout(timeout);
+      if (!ok) uncertainTurns.add(a.live);
+      done(ok);
+    }
+
     let result;
     try {
-      result = g.save(() => done(true), () => done(false));
+      result = g.save(() => finish(true), () => finish(false));
     } catch (e) {
-      if (!g.saveInProgress) { restore(); throw Error('Save failed. Local changes have been undone.'); }
-      done(false);
-      return;
+      if (settled) return;
+      if (g.saveInProgress) return finish(false);
+      settled = true;
+      restore();
+      throw Error('Save failed. Local changes have been undone.');
     }
-    if (result?.wontSave || result?.ok || (!result && !g.saveInProgress)) {
+    // The client uses "ok" for "no data to save", not a saved order.
+    if (!settled && (result?.wontSave || result?.ok || (!result && !g.saveInProgress))) {
+      settled = true;
       restore();
       throw Error('The game client declined the save request. Local changes have been undone.');
     }
+    if (!settled) timeout = setTimeout(() => finish(false), SAVE_TIMEOUT_MS);
     refreshView(g);
   }
   function refreshView(g) {
@@ -448,7 +505,7 @@
     root.append(prefs);
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '0.1.18');
+    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '0.1.19');
     const choices = $('#choices');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');
@@ -640,9 +697,9 @@
       if (!confirmRisk) $('#over').checked = false;
       if (!over && !atRisk) return;
       $('#riskTitle').textContent = over ? 'Target capacity exceeded' :
-        cap.known ? 'Limited space for returns' : 'Target load unknown · Risk of loss';
+        cap.known ? 'Limited space for returns' : 'Limited space for returns · Target load unknown';
       const lines = [];
-      if (over) lines.push('The target cannot take the full order at the displayed limits. Excess cargo or fuel may be lost.');
+      if (over) lines.push('This order exceeds the displayed cargo or fuel limit. Excess cargo or fuel may be lost.');
       if (atRisk) {
         const gaps = [];
         if (cargoGap === null) lines.push('Free cargo space on the relay is unknown.');
@@ -672,7 +729,10 @@
       const show = n => count(n) ? fmt(n) : '—';
       $('#hold').textContent = 'Cargo ' + show(load) + ' / ' + fmt(Math.max(0,cap.room)) + ' KT';
       $('#tank').textContent = a.keys.includes(fuel) ? 'Fuel ' + show(qty[fuel]) + ' / ' + fmt(Math.max(0,cap.fuelRoom)) + ' KT' : '';
-      const info = [cap.known ? 'Available space is based on the visible cargo and fuel on board.' : 'Target load unknown. Actual available space may be lower.'];
+      const info = [cap.known
+        ? 'Space is based on visible cargo and fuel. Other players may change the load this turn.'
+        : 'Target load unknown. Limits assume an empty ship.'];
+      info.push('Always check available space with the ship’s owner. Excess cargo may be lost.');
       if (cap.reserved || cap.reservedFuel) info.push('Space reserved by your other orders has been deducted ('+fmt(cap.reserved)+' KT cargo, '+fmt(cap.reservedFuel)+' KT fuel).');
       if (a.ammo || a.money) info.push('The order keeps '+fmt(a.ammo)+' ammo and '+fmt(a.money)+' MC in the order.');
       if (a.g.gameUsesFuel() && !a.s.neutronium && !qty[fuel] && total) info.push('Warning! The relay ship needs fuel to transfer cargo.');
@@ -749,6 +809,7 @@
       try {
         const c = context(client());
         if (!c || busy || dialog.open || prefs.open) return;
+        requireConfirmedTurn(c);
         base = snapshot(c);
         $('#localMode').hidden = !base.local;
         $('#localTitle').textContent = base.mode+' · Turn '+base.turn+' · Local simulation';
@@ -768,7 +829,7 @@
         $('#context').textContent = label(c.p)+'  via  '+label(c.s);
         target.replaceChildren(new Option('Select a ship…',''));
         for (const t of c.targets.slice().sort((x,y)=>x.id-y.id)) {
-          const owner = g.getPlayer(t.ownerid)?.username || 'Player '+t.ownerid;
+          const owner = g.getPlayer?.(t.ownerid)?.username || 'Player '+t.ownerid;
           const hull = g.getHull(t.hullid);
           const suffix = base.pending && base.type === 2 && base.tid===t.id ? ' · current order' : '';
           target.add(new Option(label(t)+' · '+owner+' · '+hull.name+suffix,String(t.id)));
@@ -795,7 +856,7 @@
       const done = ok => {
         busy=false;
         notice(ok ? (local ? 'DCR · Local simulation · ' : 'DCR · ')+(cancel?'Canceled the order for ':'Updated the order for ')+name+'.' :
-          'Save not confirmed. Reload the turn and check the order.',!ok);
+          SAVE_WARNING,!ok);
         schedule();
       };
       try {
@@ -877,6 +938,10 @@
         }
         if (!dialog.open) placeButton();
       } catch(e) {
+        if (dialog.open) {
+          close();
+          notice('DCR · ' + e.message, true);
+        }
         unmount();
         if (!warned) { warned=true; console.warn('DCR: Check the game client',e); }
       }
@@ -887,7 +952,7 @@
     g.registerPlugin({loadship:schedule,showmap:schedule,loadmap:schedule,processload:schedule,
       showsummary:schedule,loaddashboard:schedule,showdashboard:schedule,loadplanet:schedule,loadstarbase:schedule},'DarianDirectCargoRelay');
     window.addEventListener('resize',schedule);
-    setInterval(()=>{ if (!document.hidden && (g.shipScreenOpen || !start.hidden || dialog.open)) schedule(); },500);
+    setInterval(()=>{ if (!document.hidden && (g.shipScreenOpen || !start.hidden || dialog.open)) schedule(); },REFRESH_INTERVAL_MS);
     schedule();
   }
   function boot() {

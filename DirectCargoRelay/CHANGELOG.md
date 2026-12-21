@@ -1,5 +1,12 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 0.1.19
+
+- Ask for risk confirmation only above the displayed target cargo or fuel limit. Keep return shortfalls visible even when the target load is unknown.
+- Remind players to check capacity with the recipient, including in a Full Alliance.
+- Pause further live DCR changes on the affected turn after an unconfirmed save. Reload the game and verify the order before retrying.
+- Check client compatibility and pending transfer data. Expand transfer tests and support LF and CRLF checkouts.
+
 ## 0.1.18
 
 - Show free cargo and tank space on the relay and how much would not fit if the entire order came back. A return can also put existing cargo at risk.

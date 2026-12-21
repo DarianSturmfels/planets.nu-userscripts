@@ -5,16 +5,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8').replace(/\r\n?/g, '\n');
 const script = read('DirectCargoRelay.user.js');
 const demo = read('demo.html');
 const fixture = demo.slice(demo.indexOf('function example()'), demo.indexOf('const a=example()'));
 
 // Replace only the bootstrap in memory. The production script exposes no test API.
 function setup({known = false, local = false} = {}) {
-  const box = {};
+  // Drive the timeout deterministically without waiting or making a request.
+  let timer;
+  const box = {
+    setTimeout(fn, ms) { timer = {fn, ms}; return 1; },
+    clearTimeout() { timer = null; }
+  };
   const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer};';
-  const instrumented = script.replace('  boot();\n})();', hook + '\n})();');
+  const instrumented = script.replace(/^\s*boot\(\);(?=\s*\}\)\(\);)/m, '\n' + hook);
   assert.notEqual(instrumented, script);
   vm.runInNewContext(fixture + '\nglobalThis.state = example();\n' + instrumented, box);
   const {s,t,g,p,rst} = box.state;
@@ -35,7 +40,7 @@ function setup({known = false, local = false} = {}) {
     return draft;
   }
   const apply = (d, accept = false) => api.commit(d, false, accept, () => {});
-  return {...box.state, order, apply, ...api};
+  return {...box.state, order, apply, ...api, timer: () => timer};
 }
 
 test('release files share a single version, code and public description', () => {
@@ -44,7 +49,10 @@ test('release files share a single version, code and public description', () => 
   assert.ok(demo.includes('<script>\n'+script+'</script>'));
   assert.ok(script.includes("installedVersion || '"+version+"'"));
   assert.ok(read('CHANGELOG.md').includes('## '+version+'\n'));
-  assert.ok(read('README.md').endsWith(read('greasyfork.md')));
+  const shared = read('README.md').match(/<!-- BEGIN GREASY FORK -->([\s\S]*?)<!-- END GREASY FORK -->/);
+  assert.ok(shared);
+  assert.equal(shared[1].trim(), read('greasyfork.md').trim());
+  assert.match(shared[1], /always responsible for confirming/);
 });
 
 for (const [cargo, fuel, cargoGap, fuelGap] of [
@@ -57,7 +65,8 @@ for (const [cargo, fuel, cargoGap, fuelGap] of [
     assert.equal(check.over,false);
     assert.equal(check.cargoGap,cargoGap);
     assert.equal(check.fuelGap,fuelGap);
-    assert.equal(check.confirmRisk,Boolean(cargoGap || fuelGap));
+    assert.equal(check.atRisk,Boolean(cargoGap || fuelGap));
+    assert.equal(check.confirmRisk,false);
   });
 }
 
@@ -82,7 +91,8 @@ test('unknown relay space is never counted as available or as a numeric loss', (
   delete s.ammo;
   const check = inspect(order(1));
   assert.equal(check.cargoGap,null);
-  assert.equal(check.confirmRisk,true);
+  assert.equal(check.atRisk,true);
+  assert.equal(check.confirmRisk,false);
   assert.equal(inspect(order(0,1)).confirmRisk,false);
 });
 
@@ -115,15 +125,15 @@ test('known overloaded target still requires confirmation with adequate relay sp
 for (const local of [false,true]) {
   test('commit checks risk before any mutation in '+(local?'simulation':'live mode'), () => {
     const {p,s,g,order,apply} = setup({local});
-    const d = order(300);
+    const d = order(1201);
     assert.throws(()=>apply(d),/confirm the transfer risk/);
     assert.equal(p.duranium,1800);
     assert.equal(s.transferduranium,0);
     assert.equal(g.calls,0);
     apply(d,true);
     assert.equal(g.calls,local?0:1);
-    assert.equal(s.transferduranium,300);
-    assert.equal(p.duranium,1500);
+    assert.equal(s.transferduranium,1201);
+    assert.equal(p.duranium,599);
   });
 }
 
@@ -167,7 +177,9 @@ test('a known target with a full tank still allows cargo but flags any fuel', ()
 test('missing target data overrides the full information marker', () => {
   const {t,order,inspect} = setup({known:true});
   delete t.clans;
-  assert.equal(inspect(order(3)).confirmRisk,true);
+  const d = order(3);
+  assert.equal(d.cap.known,false);
+  assert.equal(inspect(d).confirmRisk,false);
 });
 
 test('a combined return leaves separate gaps of 99 KT and 95 KT in the demo scenario', () => {
@@ -176,7 +188,8 @@ test('a combined return leaves separate gaps of 99 KT and 95 KT in the demo scen
   const result = inspect(order(100,100));
   assert.equal(result.cargoGap,99);
   assert.equal(result.fuelGap,95);
-  assert.equal(result.confirmRisk,true);
+  assert.equal(result.atRisk,true);
+  assert.equal(result.confirmRisk,false);
 });
 
 test('a declined save restores stock and the previous order even with risk accepted', () => {
@@ -187,4 +200,162 @@ test('a declined save restores stock and the previous order even with risk accep
   assert.equal(p.duranium,1800);
   assert.equal(s.transferduranium,4);
   assert.equal(s.transfertargetid,88);
+});
+
+for (const known of [false, true]) {
+  const title = known ? 'visible load' : 'hidden load';
+  for (const local of [false, true]) {
+    test(title+' at both limits needs no risk checkbox in '+(local?'simulation':'live play'), () => {
+      const {g,s,p,inspect,order,apply} = setup({known,local});
+      s.neutronium = 895;
+      const d = order(1200,600);
+      const check = inspect(d);
+      assert.equal(check.cargoGap,1198);
+      assert.equal(check.fuelGap,595);
+      assert.equal(check.confirmRisk,false);
+      apply(d);
+      assert.equal(s.transferduranium,1200);
+      assert.equal(s.transferneutronium,600);
+      assert.equal(p.duranium,600);
+      assert.equal(g.calls,local?0:1);
+    });
+  }
+
+  test(title+' requires confirmation for fuel overflow even with relay space', () => {
+    const {g,s,inspect,order,apply} = setup({known});
+    const d = order(0,601);
+    assert.equal(inspect(d).atRisk,false);
+    assert.throws(()=>apply(d),/confirm the transfer risk/);
+    assert.equal(g.calls,0);
+    apply(d,true);
+    assert.equal(s.transferneutronium,601);
+  });
+
+  test(title+' accounts for other orders at the exact limit', () => {
+    const {rst,order,inspect} = setup({known});
+    rst.ships.push({ownerid:1,transfertargettype:2,transfertargetid:88,
+      transferduranium:100,transferneutronium:20});
+    assert.equal(inspect(order(1100,580)).confirmRisk,false);
+    assert.equal(inspect(order(1101,580)).confirmRisk,true);
+    assert.equal(inspect(order(1100,581)).confirmRisk,true);
+  });
+}
+
+test('replacing a saved target still needs separate permission', () => {
+  const {s,u,rst,context,g,snapshot,draft,commit} = setup();
+  rst.ships.push(u);
+  Object.assign(s,{transfertargettype:2,transfertargetid:88,transferduranium:100});
+  const d = draft(snapshot(context(g)),u);
+  d.qty.duranium = 500;
+  assert.throws(()=>commit(d,false,true,()=>{}),/change of target/);
+  assert.equal(g.calls,0);
+  commit(d,true,false,()=>{});
+  assert.equal(s.transfertargetid,u.id);
+});
+
+test('a late save error blocks editing and cancellation until fresh game data arrives', () => {
+  const {g,s,p,rst,order,apply,commit,context,snapshot,cancelTransfer,timer} = setup();
+  let fail;
+  const results = [];
+  g.save = (ok,error) => {g.calls++;fail=error;return {willCallback:'once'};};
+  commit(order(100),false,false,ok=>results.push(ok));
+  p.duranium -= 5; // a later edit must not be overwritten
+  fail();
+  assert.equal(timer(),null);
+  assert.deepEqual(results,[false]);
+  assert.equal(p.duranium,1695);
+  assert.equal(s.transferduranium,100);
+  assert.throws(()=>apply(order(200)),/Reload the game/);
+  assert.throws(()=>cancelTransfer(snapshot(context(g)),()=>{}),/Reload the game/);
+  assert.equal(g.calls,1);
+  // A local preview is independent. Returning to the same live turn stays locked.
+  const preview = structuredClone(rst);
+  g.inHistory = true;
+  g.nowTurn = 14;
+  g.getCachedRst = () => ({rst:preview});
+  function display(data) {
+    g.shipScreen.ship = data.ships[0];
+    g.getShip = id => data.ships.find(o=>o.id===id);
+    g.shipsAt = () => data.ships;
+    g.planetAt = () => data.planets[0];
+  }
+  display(preview);
+  cancelTransfer(snapshot(context(g)),()=>{});
+  assert.equal(g.calls,1);
+  assert.equal(s.transferduranium,100);
+  g.inHistory = false;
+  g.nowTurn = 15;
+  display(rst);
+  assert.throws(()=>cancelTransfer(snapshot(context(g)),()=>{}),/Reload the game/);
+  const fresh = structuredClone(rst);
+  display(fresh);
+  g.currentTurn = () => ({rst:fresh});
+  g.save = ok => {g.calls++;ok();return {willCallback:'once'};};
+  cancelTransfer(snapshot(context(g)),()=>{});
+  assert.equal(g.calls,2);
+  assert.equal(fresh.ships[0].transferduranium,0);
+});
+
+test('a missing callback pauses the live turn and ignores a late success', () => {
+  const {g,commit,order,apply,timer} = setup();
+  let succeed;
+  const results = [];
+  g.save = ok => {succeed=ok;return {willCallback:'once'};};
+  commit(order(100),false,false,ok=>results.push(ok));
+  assert.equal(timer().ms,30000);
+  timer().fn();
+  succeed();
+  assert.deepEqual(results,[false]);
+  assert.throws(()=>apply(order(200)),/Reload the game/);
+});
+
+test('an immediate refusal restores data and permits retry', () => {
+  const {g,order,apply,s,p} = setup();
+  const original = g.save;
+  g.save = () => ({ok:'No data needs to be saved'});
+  assert.throws(()=>apply(order(100)),/declined/);
+  assert.equal(p.duranium,1800);
+  assert.equal(s.transferduranium,0);
+  g.save = original;
+  apply(order(200));
+  assert.equal(g.calls,1);
+});
+
+test('uncertain cancellation also pauses further live changes', () => {
+  const {s,g,cancelTransfer,snapshot,context,order,apply} = setup();
+  Object.assign(s,{transfertargettype:2,transfertargetid:88,transferduranium:50});
+  g.save = () => {g.saveInProgress = 1; throw Error('after dispatch');};
+  cancelTransfer(snapshot(context(g)),ok=>assert.equal(ok,false));
+  g.saveInProgress = 0;
+  assert.throws(()=>apply(order(100)),/Reload the game/);
+});
+
+test('missing client methods or malformed reservations fail before mutation', () => {
+  const {g,rst,order,apply,p} = setup();
+  const d = order(10);
+  rst.ships.push({ownerid:1,transfertargettype:2,transfertargetid:88,transferduranium:-1});
+  assert.throws(()=>apply(d),/other transfer orders/);
+  delete g.getHull;
+  assert.throws(()=>apply(d),/Missing getHull/);
+  assert.equal(g.calls,0);
+  assert.equal(p.duranium,1800);
+});
+
+test('trade station exception is preserved on cancellation', () => {
+  const {g,s,context,snapshot,cancelTransfer} = setup();
+  Object.assign(s,{megacredits:9999,transfermegacredits:2,transfertargettype:2,transfertargetid:88});
+  const a = snapshot(context(g));
+  assert.throws(()=>cancelTransfer(a,()=>{}),/MegaCredits/);
+  assert.equal(s.transfermegacredits,2);
+  g.isTradeStationHull = () => true;
+  cancelTransfer(a,()=>{});
+  assert.equal(s.megacredits,10001);
+});
+
+test('excluded Horwasp hulls remain unavailable as recipients', () => {
+  const {t,g,context} = setup();
+  for (const id of [115,117,118,119]) {
+    t.hullid = id;
+    assert.equal(context(g),null);
+  }
 });
