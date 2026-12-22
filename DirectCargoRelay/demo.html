@@ -64,7 +64,7 @@ td:last-child{color:#7ee3dd;font-weight:600}footer{margin-top:20px}#summary{font
 </style></head>
 <body><main>
 <nav><span class="tag">Offline demo · 0.1.20</span><select id="example" aria-label="Scenario">
-<option value="base">NFC → empty LDSF</option><option value="fighter">Fighters · reserve and purchase</option><option value="paused">Fighters · unresolved purchase</option><option value="overbase">Fighters · overfull mining station</option><option value="torp">Torpedoes · unknown launchers</option><option value="qt">Quantum torpedoes · existing stock</option><option value="mc">MegaCredits · hard limit</option><option value="conflict">Exclusive target · another relay</option><option value="full">Full LDSF · empty fuel tank</option><option value="partial">LDSF with 300 KT on board</option><option value="switch">Cancel a saved transfer · two ships</option><option value="mixed">Mixed order · keep MC and torpedoes</option><option value="unknown">Unknown target load</option><option value="returns">Return risk · cargo and fuel</option>
+<option value="base">NFC → empty LDSF</option><option value="fighter">Fighters · reserve and purchase</option><option value="invalid">Fighters · inconsistent receipt</option><option value="paused">Fighters · unresolved purchase</option><option value="overbase">Fighters · overfull mining station</option><option value="torp">Torpedoes · unknown launchers</option><option value="qt">Quantum torpedoes · existing stock</option><option value="mc">MegaCredits · hard limit</option><option value="conflict">Exclusive target · another relay</option><option value="full">Full LDSF · empty fuel tank</option><option value="partial">LDSF with 300 KT on board</option><option value="switch">Cancel a saved transfer · two ships</option><option value="mixed">Mixed order · keep MC and torpedoes</option><option value="unknown">Unknown target load</option><option value="returns">Return risk · cargo and fuel</option>
 </select></nav>
 <h1>Darian’s Direct Cargo Relay</h1>
 <div id="turnPicker"><label for="view" class="tag">Sample turn</label>
@@ -235,10 +235,19 @@ function reset(){
  if(mode==='full'){a.t.duranium=1200;hint='Atlas carries 1,200 KT of cargo and has an empty fuel tank. Open DirectCargoRelay and hover over Max. Only Neutronium has room left.'}
  if(mode==='partial'){a.rst.ships=[a.s,a.u];hint='Nova already carries 300 KT. Click Max in the Duranium row to fill the remaining 900 KT.'}
  if(mode==='switch'){a.rst.ships.push(a.u);a.s.transfertargettype=2;a.s.transfertargetid=88;a.s.transferduranium=500;a.p.duranium-=500;hint='Open the transfer dialog and click Cancel transfer to return 500 KT of Duranium to the planet. Choose Close instead to keep the order for Atlas.'}
- if(mode==='fighter'||mode==='overbase'||mode==='paused'){
+ if(mode==='fighter'||mode==='overbase'||mode==='paused'||mode==='invalid'){
    Object.assign(s,{hullid:5,name:'Light carrier',bays:4,ammo:12});
    Object.assign(t,{hullid:6,name:'Heavy carrier',bays:4});
    hint='In DirectCargoRelay settings, enable fighters and purchases. Keep 40 on the base. Order 100 fighters to use 20 from stock and buy 80. Reopen and cancel to check the refund.';
+ }
+ if(mode==='invalid'){
+   Object.assign(s,{transfertargettype:2,transfertargetid:t.id,transferammo:10,transferduranium:100});
+   Object.assign(rst.starbases[0],{fighters:19,builtfighters:9});
+   p.duranium-=100;p.megacredits-=900;p.tritanium-=27;p.molybdenum-=18;
+   samples.set('darian-direct-cargo-relay.fighterOrders.11.1.15.47.7',JSON.stringify({
+     built:10,orders:{[s.id]:{target:t.id,quantity:10,purchased:10}}
+   }));
+   hint='Enable fighter transfers in the current turn. The receipt shows 10 purchases but the base reports only 9. Try Cancel other resources. The 10 fighters stay scheduled and no purchase is refunded.';
  }
  if(mode==='paused'){
    Object.assign(s,{transfertargettype:2,transfertargetid:t.id,transferammo:70,transferduranium:100,transferneutronium:20});
@@ -306,7 +315,7 @@ reset();
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
 // @license      Apache-2.0
-// @description  Send cargo, fuel, MegaCredits, fighters and torpedoes through one relay ship in a single Planets.nu order.
+// @description  Send cargo, fuel, MegaCredits and torpedoes through a relay ship in a single Planets.nu order. Includes optional fighter transfers and automatic fighter purchases (BETA).
 // @match        https://planets.nu/*
 // @grant        none
 // @run-at       document-idle
@@ -460,6 +469,8 @@ reset();
   // One ledger per game, player, live turn and base. Each relay has one order.
   // Local predictions have separate RST objects and never write live receipts.
   const checkedTurns = new WeakSet();
+  const invalidReceiptWarning = 'Fighter purchase data is inconsistent. Fighter transfers at this starbase are disabled to prevent incorrect refunds. '+
+    'Restore the original order or check “Manage fighter receipts” in DCR Settings. Deleting receipts may permanently prevent refunds.';
   const receiptWarning = 'Fighter save unresolved. Fighter changes are paused for all relays at this base.';
   const receiptHelp = 'Reload after five minutes. If still unresolved, check the standard transfer dialog. Deleting the base record in Manage fighter receipts can prevent refunds.';
   const lockWarning = 'Fighter purchases and refunds require browser support for Web Locks.';
@@ -499,7 +510,7 @@ reset();
   }
 
   const receiptWait = 5 * 60_000;
-  const loadTimes = new WeakMap();
+  const recoveryLoads = new WeakMap();
   const recovering = new WeakSet();
   const receiptData = raw => raw===null ? {built:0,orders:{}} : JSON.parse(raw);
   function packReceipts(built,orders,alternatives=[]) {
@@ -560,44 +571,83 @@ reset();
     return resolved;
   }
 
-  // A dialog read never counts as recovery. Retry transient client saves
-  // against the same load time so waiting in an old tab cannot confirm a save.
+  // Keep only receipt-related values, never references to mutable client objects.
+  // A retry must use the first load of this turn, including its original time.
+  function recoveryState(live,sb,player,ids) {
+    const planet=live.planets.find(p=>p.id===sb.planetid && p.ownerid===player);
+    if (!planet || sb.ownerid!==player || !count(sb.fighters) || !count(sb.builtfighters)) return null;
+    const relays=ids.map(id=>{
+      const ship=live.ships.find(s=>s.id===id && s.ownerid===player && sameSpot(s,planet));
+      return ship ? [id,ship.transfertargettype,ship.transfertargetid,ship.transferammo] : null;
+    });
+    return JSON.stringify([sb.fighters,sb.builtfighters,relays]);
+  }
+  function captureRecovery(g,live,turn) {
+    if (recoveryLoads.has(live) || checkedTurns.has(live) || uncertainTurns.has(live) ||
+        !Array.isArray(live.starbases) || !Array.isArray(live.ships) || !Array.isArray(live.planets)) return;
+    const loadedAt=Date.now(), player=g.player.id, bases=[];
+    for (const sb of live.starbases) {
+      if (sb?.ownerid!==player) continue;
+      const key=receiptKey(g,turn,sb.planetid,sb.id);
+      try {
+        const raw=localStorage.getItem(key);
+        if (!raw) continue;
+        const data=receiptData(raw);
+        const ids=data.pending===true ? [data.relay] :
+          [...new Set((data.alternatives || []).filter(o=>!o.superseded).map(o=>o.relay))];
+        if (!ids.length) continue;
+        const state=recoveryState(live,sb,player,ids);
+        if (state) bases.push(Object.freeze({id:sb.id,key,raw,state,ids:Object.freeze(ids)}));
+      } catch { /* Missing evidence cannot authorize a recovery. */ }
+    }
+    recoveryLoads.set(live,Object.freeze({loadedAt,player,turn,bases:Object.freeze(bases)}));
+  }
+
   async function recoverOrders(g) {
     if (!supportsLocks() || !g?.player?.id || !g.gameId) return;
     let view;
-    try { view=turnView(g); } catch { return; }
+    try {
+      // processload can precede the end of a client reset or a return to Now.
+      const current=g.currentTurn()?.rst, number=Number(g.settings?.turn);
+      if (current && !g.inHistory && Number.isInteger(number) &&
+          (!Number.isFinite(Number(g.nowTurn)) || Number(g.nowTurn)===number) &&
+          (!current.settings || Number(current.settings.turn)===number) &&
+          (!current.player || current.player.id===g.player.id)) captureRecovery(g,current,number);
+      view=turnView(g);
+    } catch { return; }
     if (!view || view.local) return;
     const {live,turn}=view;
     if (checkedTurns.has(live) || recovering.has(live) || uncertainTurns.has(live)) return;
-    if (!loadTimes.has(live)) loadTimes.set(live,Date.now());
-    if (!Array.isArray(live.starbases) || g.disconnect || g.saveInProgress>0) return;
-    const player=g.player.id, loadedAt=loadTimes.get(live);
+    const load=recoveryLoads.get(live);
+    if (!load || load.player!==g.player.id || load.turn!==turn || !Array.isArray(live.starbases) ||
+        g.disconnect || g.saveInProgress>0) return;
     recovering.add(live);
     let retry=false;
     try {
-      await Promise.all(live.starbases.map(async sb=>{
-        if (sb?.ownerid!==player || !count(sb.fighters) || !count(sb.builtfighters)) return;
-        const key=receiptKey(g,turn,sb.planetid,sb.id);
+      await Promise.all(load.bases.map(async ({id,key,raw,state,ids})=>{
         try {
-          const raw=localStorage.getItem(key);
-          if (!raw) return;
-          const planet=live.planets.find(o=>o.id===sb.planetid && o.ownerid===player);
-          if (!planet) return;
-          const findRelay=id=>live.ships.find(o=>o.id===id && o.ownerid===player && sameSpot(o,planet));
-          const resolved=reconcile(raw,sb,findRelay,loadedAt);
+          const sb=live.starbases.find(o=>o?.id===id && o.ownerid===load.player);
+          const unchanged=()=>sb && live.starbases.includes(sb) && key===receiptKey(g,turn,sb.planetid,id) &&
+            localStorage.getItem(key)===raw && recoveryState(live,sb,load.player,ids)===state;
+          if (!unchanged()) return;
+          const planet=live.planets.find(o=>o.id===sb.planetid && o.ownerid===load.player);
+          const findRelay=shipId=>live.ships.find(o=>o.id===shipId && o.ownerid===load.player && sameSpot(o,planet));
+          const resolved=reconcile(raw,sb,findRelay,load.loadedAt);
           if (resolved===raw) return;
           await withReceiptLock(key,()=>{
             if (g.disconnect || g.saveInProgress>0) { retry=true; return; }
             const now=turnView(g);
-            if (!now || now.local || now.live!==live || now.turn!==turn || uncertainTurns.has(live) ||
-                key!==receiptKey(g,turn,sb.planetid,sb.id) || !live.starbases.includes(sb) ||
-                localStorage.getItem(key)!==raw || reconcile(raw,sb,findRelay,loadedAt)!==resolved) return;
+            if (!now || now.local || now.live!==live || now.turn!==turn ||
+                uncertainTurns.has(live) || !unchanged()) return;
             if (resolved===null) localStorage.removeItem(key);
             else localStorage.setItem(key,resolved);
           });
         } catch { /* Leave busy, inaccessible or inconsistent records untouched. */ }
       }));
-      if (!retry) checkedTurns.add(live);
+      if (!retry) {
+        checkedTurns.add(live);
+        recoveryLoads.delete(live);
+      }
     } finally { recovering.delete(live); }
   }
   // Keep the entire ledger when updating one relay. Only verified entries
@@ -900,7 +950,8 @@ reset();
   function fighterProtection(a) {
     if (!a.records) return '';
     if (a.records.pending) return receiptWarning;
-    if (a.records.invalid || (!a.records.available && a.before.fighters))
+    if (a.records.invalid) return invalidReceiptWarning;
+    if (!a.records.available && a.before.fighters)
       return 'Fighter purchase data cannot be verified. Check the original order in the game client.';
     if (!a.local && !supportsLocks() && (a.records.orders[a.s.id] ||
         a.records.alternatives.some(o=>o.relay===a.s.id))) return lockWarning;
@@ -1154,7 +1205,7 @@ reset();
     #stats{display:flex;flex-wrap:wrap;gap:10px 24px;margin:14px 0 4px;color:#74e4e6;font-weight:600}
     #details{margin:4px 0 10px}
     #relaySpace{color:#c0d8e9;font-size:13px;margin:0 0 10px}
-    .row{display:grid;grid-template-columns:104px 74px 1fr 78px 1fr 47px;gap:7px;align-items:center;padding:7px 0;border-top:1px solid #243b50}
+    .row{display:grid;grid-template-columns:112px 74px 1fr 78px 1fr 47px;gap:7px;align-items:center;padding:7px 0;border-top:1px solid #243b50}
     .row > :nth-child(2){text-align:right;padding-right:4px}
     .row .step{display:flex;gap:3px}
     .row button{flex:1;padding:7px 2px;font-size:13px}
@@ -1203,7 +1254,8 @@ reset();
     #options input{accent-color:#64dce0;margin:0}
     #options input:not([type=number]){width:16px;height:16px;flex-shrink:0}
     #options small{display:block;margin:10px 0}
-    #fighterBadge{background:#ffb75f;color:#3b2106;font-size:11px;letter-spacing:.7px;font-weight:700;border-radius:4px;padding:2px 6px}
+    .fighterName{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+    .fighterBadge{display:inline-block;white-space:nowrap;background:#ffb75f;color:#3b2106;font-size:11px;letter-spacing:.7px;font-weight:700;border-radius:4px;padding:2px 6px}
     #fighterBeta{color:#ffce90;background:#2c231b;border-left:3px solid #ffb75f;padding:8px 10px;font-size:13px;line-height:1.4}
     #receiptList span,#deleteSummary div{white-space:pre-line;overflow-wrap:anywhere}
     #fighterOptions{min-width:0;margin:5px 0 0 7px;border:none;border-left:2px solid #365774;padding:2px 0 2px 14px}
@@ -1214,7 +1266,8 @@ reset();
     #custom:disabled{opacity:.55}
     #plan{font-size:13px;background:#102e3e;color:#a6f1ef;padding:8px 10px;border-radius:6px;white-space:pre-line;margin-top:8px}
     #advice{color:#ffcb84;font-size:13px;white-space:pre-line;margin-top:8px}
-    .row.locked{opacity:.62;cursor:help}
+    .row.locked{cursor:help}
+    .row.locked > :not(.fighterName):not(.reason){opacity:.62}
     .row.locked button,.row.locked input{pointer-events:none}
     .row.locked button:disabled{opacity:1}
     .row .reason{grid-column:1/-1;color:#e0eaf5;font-size:12px;line-height:1.2}
@@ -1319,7 +1372,7 @@ reset();
           <h3>Additional transfer options</h3>
           <label><input type="checkbox" id="megacredits"> Enable MegaCredits transfers</label>
           <label><input type="checkbox" id="torpedoes"> Enable torpedo transfers</label>
-          <label><input type="checkbox" id="fighters" aria-controls="fighterOptions fighterBeta"> Enable fighter transfers <span id="fighterBadge">BETA</span></label>
+          <label><input type="checkbox" id="fighters" aria-controls="fighterOptions fighterBeta"> Enable fighter transfers <span id="fighterBadge" class="fighterBadge">BETA</span></label>
           <div id="fighterBeta" hidden><strong>Beta feature · Use at your own risk.</strong><br>
             Fighter transfers and automatic purchases have had limited live-game testing. Interrupted or unconfirmed saves can prevent refunds. Check your orders and balances after changes.</div>
           <fieldset id="fighterOptions" disabled>
@@ -1646,7 +1699,7 @@ reset();
           notes.push('Earlier fighter orders provisionally restored. Alternative purchase data is retained. Verify orders before editing.');
         if (info.pending) notes.push(receiptHelp);
         else if (!a.local && !supportsLocks()) notes.push(lockWarning);
-        else if (options.purchase && !a.canBuy)
+        else if (!info.invalid && options.purchase && !a.canBuy)
           notes.push('Fighter purchases unavailable. Check storage and the game mode.');
         if (!fighterProtection(a) && a.before.fighters && !info.entries[a.s.id] && a.sb.builtfighters)
           notes.push('No verified purchase receipt for this order. Unverified fighters return to the base without a refund.');
@@ -1754,12 +1807,17 @@ reset();
       $('#replaceText').textContent = 'Replace the current order ('+old+' · '+previous+'). Unused items will be returned to their source or refunded.';
       for (const k of base.rows) {
         const row = make('div',null,rows); row.className='row';
-        make('span',base.names[k],row);
+        const name=make('span',base.names[k],row);
+        const label=base.names[k]+(k==='fighters' ? ' (BETA)' : '');
+        if (k==='fighters') {
+          name.className='fighterName';
+          make('span','BETA',name).className='fighterBadge';
+        }
         const rest = make('span','',row);
         const minus = make('div',null,row); minus.className='step';
         const input = make('input',null,row);
         input.inputMode='numeric'; input.value=d.qty[k]; input.maxLength=12;
-        input.setAttribute('aria-label',base.names[k]+' in this order');
+        input.setAttribute('aria-label',label+' in this order');
         input.dataset.key=k;
         input.onfocus=()=> input.select();
         input.oninput=()=>{
@@ -1780,13 +1838,13 @@ reset();
         for (const step of [-1000,-100,-10,-1,1,10,100,1000]) {
           const btn = make('button',(step<0?'−':'+')+Math.abs(step),step<0?minus:plus);
           btn.dataset.step=step;
-          btn.setAttribute('aria-label',base.names[k]+' '+btn.textContent);
+          btn.setAttribute('aria-label',label+' '+btn.textContent);
           btn.onclick=()=>set((d.qty[k]||0)+step);
         }
         const wrap = make('span',null,row);
         wrap.className='max-wrap';
         const max = make('button','Max',wrap);
-        max.setAttribute('aria-label',base.names[k]+' – Max');
+        max.setAttribute('aria-label',label+' – Max');
         fields[k]={rest,input,row,max,wrap};
         max.onclick=()=>set(maxAmount(d,k));
         const reason=(k==='fighters' && fighterProtection(base)) || d.cap.blocked[k];
@@ -1825,7 +1883,8 @@ reset();
             fmt(base.bought*100)+' MC, '+fmt(base.bought*3)+' KT Tritanium, '+fmt(base.bought*2)+' KT Molybdenum.');
           else if (base.before.fighters && !plan.qty.fighters) help.push('No verified fighter purchase for this order. No refund.');
         }
-        if (plan.reason && plan.reason!==receiptWarning) help.push(plan.reason);
+        if (plan.reason===invalidReceiptWarning) help.push('Fighter changes paused. Check “Manage fighter receipts” in DCR Settings.');
+        else if (plan.reason && plan.reason!==receiptWarning) help.push(plan.reason);
         if (plan.partial) help.push('Still scheduled for '+destination+' — '+plan.kept.join(' and ')+'.');
         note.textContent = help.join(' ');
         $('#clear').textContent = base.hasGoods ? plan.label : 'Clear draft';

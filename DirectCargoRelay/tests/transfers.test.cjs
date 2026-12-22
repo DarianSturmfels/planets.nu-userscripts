@@ -72,7 +72,10 @@ test('release files share a single version, code and public description', () => 
   assert.match(shared[1], /Enable fighter transfers · BETA/);
   assert.match(shared[1], /Cancel other resources/);
   assert.match(shared[1], /five minutes/);
+  assert.match(script, /@description .*fighter transfers and automatic fighter purchases \(BETA\)/);
   assert.match(demo,/Fighters · unresolved purchase/);
+  assert.match(demo,/Fighters · inconsistent receipt/);
+  assert.match(shared[1], /even one fighter before recovery/);
   assert.match(shared[1], /Delete permanently/);
   assert.match(shared[1], /Web Locks/);
   assert.match(shared[1], /Design philosophy and intended use/);
@@ -1288,4 +1291,114 @@ test('provisional alternative for one relay survives another relay purchase and 
   assert.equal(b.snap().bought,20);
   b.cancel();
   assert.equal(shared.items.size,0);
+});
+
+test('manually recreating a purchase during autosave cannot authorize a refund',async()=>{
+  const shared=sharedTabs(),a=newTab(shared);
+  a.options.reserve='maximum';
+  a.sb.fighters=20;
+  const b=newTab(shared,a);
+  delaySave(a);a.send({fighters:10});
+  const pending=[...shared.items];
+  b.g.saveInProgress=1;
+  await b.recoverOrders(b.g);
+  Object.assign(b.s,{transferammo:10,transfertargettype:2,transfertargetid:b.t.id});
+  b.sb.builtfighters=10;
+  b.p.megacredits-=1000;b.p.tritanium-=30;b.p.molybdenum-=20;
+  b.g.saveInProgress=0;
+  await b.recoverOrders(b.g);
+  assert.ok(b.snap().records.pending);
+  assert.throws(b.cancel,/unresolved/);
+  assert.deepEqual([...shared.items],pending);
+  assert.deepEqual([b.p.megacredits,b.p.tritanium,b.p.molybdenum],[14000,420,650]);
+});
+
+for (const [object,key] of [['sb','fighters'],['sb','builtfighters'],['s','transferammo'],
+  ['s','transfertargetid'],['s','transfertargettype']]) {
+  test('a change to '+key+' during autosave requires a fresh load',async()=>{
+    const shared=sharedTabs(),a=newTab(shared);
+    delaySave(a);a.send({fighters:70});
+    const b=newTab(shared,a);
+    b[object][key]++;
+    b.g.saveInProgress=1;
+    await b.recoverOrders(b.g);
+    b[object][key]--;
+    b.g.saveInProgress=0;
+    await b.recoverOrders(b.g);
+    assert.ok(b.snap().records.pending);
+    const fresh=newTab(shared,a);
+    await fresh.recoverOrders(fresh.g);
+    assert.equal(fresh.snap().bought,10);
+  });
+}
+
+test('recovery checks the original receipt even when the changed receipt also matches',async()=>{
+  const shared=sharedTabs(),a=newTab(shared);
+  delaySave(a);a.send({fighters:70});
+  const b=newTab(shared,a);
+  b.g.saveInProgress=1;
+  await b.recoverOrders(b.g);
+  const [[key,raw]]=[...shared.items];
+  const changed=JSON.stringify({...JSON.parse(raw),at:shared.clock.now+1});
+  shared.items.set(key,changed);
+  b.g.saveInProgress=0;
+  await b.recoverOrders(b.g);
+  assert.equal(shared.items.get(key),changed);
+});
+
+test('the fighter inventory is rechecked inside the receipt lock',async()=>{
+  const shared=sharedTabs(),a=newTab(shared);
+  delaySave(a);a.send({fighters:70});
+  const b=newTab(shared,a);
+  shared.locks.request=async(name,options,run)=>{b.sb.fighters++;return run({name});};
+  await b.recoverOrders(b.g);
+  assert.equal(b.sb.fighters,1);
+  assert.ok(b.snap().records.pending);
+});
+
+test('unrelated cargo changes do not prevent recovery after autosave',async()=>{
+  const shared=sharedTabs(),a=newTab(shared);
+  delaySave(a);a.send({fighters:70});
+  const b=newTab(shared,a);
+  b.g.saveInProgress=1;
+  await b.recoverOrders(b.g);
+  b.p.duranium-=10;b.s.transferduranium+=10;
+  b.g.saveInProgress=0;
+  await b.recoverOrders(b.g);
+  assert.equal(b.snap().bought,10);
+  assert.equal(b.s.transferduranium,10);
+});
+
+test('a late alternative cannot be recovered by editing one fighter after load',async()=>{
+  const shared=sharedTabs(),a=newTab(shared);
+  a.options.reserve='maximum';a.sb.fighters=20;
+  const prior=newTab(shared,a);
+  delaySave(a);a.send({fighters:10});
+  shared.clock.now+=300000;
+  await prior.recoverOrders(prior.g);
+  const late=newTab(shared,a);
+  late.sb.fighters++;
+  late.g.saveInProgress=1;
+  await late.recoverOrders(late.g);
+  late.sb.fighters--;
+  late.g.saveInProgress=0;
+  await late.recoverOrders(late.g);
+  assert.equal(late.snap().records.alternatives.length,1);
+  assert.equal(late.snap().bought,0);
+  late.cancel();
+  assert.equal(late.sb.fighters,30);
+  assert.deepEqual([late.p.megacredits,late.p.tritanium,late.p.molybdenum],[14000,420,650]);
+});
+
+test('inconsistent purchase counts explain the base-wide pause and preserve cargo cancellation',()=>{
+  const x=newTab(sharedTabs());
+  x.options.reserve='maximum';x.sb.fighters=20;
+  x.send({fighters:10,duranium:100});
+  x.sb.fighters--;x.sb.builtfighters--;
+  const plan=x.cancellation(x.snap());
+  assert.match(plan.reason,/at this starbase/);
+  assert.match(plan.reason,/Manage fighter receipts/);
+  assert.match(plan.reason,/permanently prevent refunds/);
+  x.cancel();
+  assert.deepEqual([x.s.transferammo,x.p.duranium,x.p.megacredits],[10,1800,14000]);
 });

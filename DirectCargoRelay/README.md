@@ -2,7 +2,7 @@
 
 [Install on Greasy Fork](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay) · [Report a problem](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback) · [Apache 2.0](LICENSE)
 
-To try a transfer with sample data, download [the offline demo](demo.html) and open it in a browser. You can compare the current turn with a prediction without signing in to a game. Try **Fighters · reserve and purchase**, **Fighters · unresolved purchase**, **Fighters · overfull mining station**, **Torpedoes · unknown launchers**, **Quantum torpedoes · existing stock**, **MegaCredits · hard limit** and **Exclusive target · another relay**. Open DirectCargoRelay in the sample dashboard to turn on optional resources. The demo has its own temporary storage. Reloading clears all sample orders and options.
+To try a transfer with sample data, download [the offline demo](demo.html) and open it in a browser. You can compare the current turn with a prediction without signing in to a game. Try **Fighters · reserve and purchase**, **Fighters · unresolved purchase**, **Fighters · inconsistent receipt**, **Fighters · overfull mining station**, **Torpedoes · unknown launchers**, **Quantum torpedoes · existing stock**, **MegaCredits · hard limit** and **Exclusive target · another relay**. Open DirectCargoRelay in the sample dashboard to turn on optional resources. The demo has its own temporary storage. Reloading clears all sample orders and options.
 
 To run the automated checks, use `node --test tests/transfers.test.cjs` in the DirectCargoRelay directory with Node.js 20 or later. The tests use sample data and never connect to a game.
 
@@ -73,7 +73,7 @@ A target without launcher capacity, a known unarmed target or a known type misma
 
 ### Enable fighter transfers · BETA
 
-**Fighter transfers and automatic purchases are beta features. Use them at your own risk.** Both are off by default. Live-game testing has been limited, especially for interrupted saves, delayed responses, manual edits and concurrent tabs. An unconfirmed purchase may prevent DCR from refunding the construction costs. After editing or canceling an order, verify the relay’s order, the planet’s resources and the base’s fighter inventory.
+**Fighter transfers and automatic purchases are beta features. Use them at your own risk.** Both are off by default. The orange **BETA** badge appears in Settings and beside **Fighters** in the transfer dialog. Live-game testing has been limited, especially for interrupted saves, delayed responses, manual edits and concurrent tabs. An unconfirmed purchase may prevent DCR from refunding the construction costs. After editing or canceling an order, verify the relay’s order, the planet’s resources and the base’s fighter inventory.
 
 The planet needs an owned starbase. Both ships need fighter bays and the game must allow direct ammunition transfers. Fighters already on the relay stay there.
 
@@ -127,12 +127,16 @@ A successful save confirms that the client saved the order. Delivery depends on 
 
 ## Fighter receipts and multiple tabs
 
-After an interrupted save, reload the live turn. DCR checks the destination, scheduled ammunition, base construction count and fighter inventory. If the client is still saving, DCR retries the check after the save.
+After an interrupted or unconfirmed save, reload the live turn. **Avoid changing fighter inventories or fighter orders until recovery is complete.** If the client is still saving, DCR keeps a temporary copy of the relevant values in memory and retries after the save. DCR skips recovery if the receipt or those values differ from what it saw at load time. Reload the live turn again to retry.
 
 - **New state verified.** DCR restores the corresponding purchase information on a fresh load.
 - **Earlier state still visible.** A delayed save may still arrive. Wait at least five minutes from the attempted save and reload the live turn again. Leaving the dialog open does not start a new check. For older receipts without a timestamp, the wait starts when DCR first sees the earlier state.
 - **Earlier state verified after the wait.** DCR provisionally restores the previous receipts and retains the alternative purchase details. Five minutes is a precaution. Server processing may take longer. A later fresh load can recover a uniquely matching delayed purchase. A newer confirmed fighter change on the same relay takes precedence over the archived alternative.
 - **Still unresolved.** While a purchase remains unresolved, DCR protects fighter orders on **every relay at that base**. Other bases remain independent. Check the original order in the standard transfer dialog. Use **Cancel other resources** if needed. Avoid deleting the pending record while a refund may still be due.
+
+**Limits of automatic recovery.** For a delayed purchase to match an alternative receipt, the destination type and ID, scheduled fighter quantity, starbase fighter inventory and number of fighters built this turn must match exactly. Loading, unloading, building or dismantling even one fighter before recovery can prevent a match. Without a verified receipt, DCR cannot refund the original MegaCredits, Tritanium and Molybdenum. Fighters can only be returned as stock if the base has room and the order is editable.
+
+**Inconsistent purchase data.** DCR disables fighter transfers for all relays at the affected base to prevent incorrect refunds. Restore the original order and base state if possible, or inspect **Manage fighter receipts** in DCR Settings. Deleting receipts may permanently prevent refunds.
 
 If another tab is saving, wait for it to finish and reload the turn. Use a single tab for editing whenever possible.
 

@@ -20,6 +20,9 @@
 - Require a fresh load after five minutes before provisionally accepting an earlier state. Keep alternative purchase details for late responses and retry recovery after autosaves.
 - Protect all relay fighter orders at an affected base during unresolved saves. Check target changes before enabling Apply.
 - Show affected relays and purchase counts before deleting a pending record. Demonstrate partial cancellation in the offline demo.
+- Show the orange **BETA** badge beside Fighters in the transfer dialog and identify both fighter features as beta in the userscript description.
+- Check receipts and fighter orders against the values captured at load time before retrying recovery after an autosave. Store this snapshot in memory only.
+- Explain exact recovery requirements and how to inspect inconsistent purchase data. Add a partial cancellation example with an inconsistent receipt to the offline demo.
 
 ## 0.1.19
 
