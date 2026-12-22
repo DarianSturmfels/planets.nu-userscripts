@@ -1,5 +1,14 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 0.1.20
+
+- Give each relay an exclusive target. An order from any other own ship now blocks that target. Continue editing the same relay’s manual orders for enabled resources.
+- Add separate MegaCredit, torpedo and fighter settings, all off by default. Preserve disabled items and their destination.
+- Enforce the 10,000 MC limit. Use matching starbase torpedo stock only. Warn about unknown launcher types and non-Federation Quantum Torpedoes.
+- Protect an optional fighter reserve. Purchase only the shortfall on request. Share MC and mineral limits with cargo and never sell supplies automatically.
+- Store receipts for DCR fighter purchases locally. Return stock and refund verified purchases on cancellation. Refuse an incomplete return without changing the order.
+- Extend the offline examples, automated checks and guide for live orders and simulations.
+
 ## 0.1.19
 
 - Cancel only Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans. Pending MegaCredits, torpedoes and fighters keep their original destination.

@@ -2,7 +2,7 @@
 
 [Install on Greasy Fork](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay) · [Report a problem](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback) · [Apache 2.0](LICENSE)
 
-To try a transfer with sample data, download [the offline demo](demo.html) and open it in a browser. You can compare the current turn with a prediction without signing in to a game. Select **Return risk · cargo and fuel** to test a relay with a nearly full tank and a clan on board. Choose **Mixed order · keep MC and torpedoes** to try canceling just cargo and fuel and check the remaining quantities for ship #88.
+To try a transfer with sample data, download [the offline demo](demo.html) and open it in a browser. You can compare the current turn with a prediction without signing in to a game. Try **Fighters · reserve and purchase**, **Torpedoes · unknown launchers**, **Quantum torpedoes · existing stock**, **MegaCredits · hard limit** and **Exclusive target · another relay**. Open DirectCargoRelay in the sample dashboard to turn on optional resources. The demo has its own temporary storage. Reloading clears all sample orders and options.
 
 To run the automated checks, use `node --test tests/transfers.test.cjs` in the DirectCargoRelay directory with Node.js 20 or later. The tests use sample data and never connect to a game.
 
@@ -24,7 +24,13 @@ Install the script with a userscript manager such as Tampermonkey and reload [Pl
 3. Choose the target ship. Enter whole numbers, use the 1, 10, 100 and 1,000 step buttons, or click **Max** for a resource.
 4. Check the target limits and **Free on relay**. If prompted, reduce the amounts or tick **I accept the risk of loss**. In a live turn, click **Apply** to save the order through the game client. In a simulation, click **Apply locally**.
 
-DCR edits six resources where available — Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans. Manage MegaCredits, torpedoes and fighters in the standard Planets.nu transfer dialog.
+Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans are available where the game supports them. Enable the other resources separately in Settings.
+
+## One relay per target
+
+Each relay can have only one destination. DCR also requires an exclusive target for each relay. Another ship of yours sending even 1 MC to the same target blocks the target in DCR, whether you used DCR or the regular game dialog. Cancel that other order first or choose another target. Transfers from other players are outside DCR’s control.
+
+You can edit an existing order on the same relay for the same recipient. Enabling a resource lets DCR manage **all** of that resource in the order, including amounts you entered manually. Disabled items keep their destination. If you add a conflicting transfer in the standard client later, DCR blocks further transfers to that target. You can still cancel the original DCR order if it can be safely reversed.
 
 ## Try a transfer in the Time Machine
 
@@ -32,21 +38,46 @@ The dialog shows **Local simulation** and the turn number in past and predicted 
 
 - **Future** — Select a predicted turn, enter a transfer and click **Apply locally**. Advance to the next predicted turn to let the Planets.nu simulator process it. Check the recipient and the planet there. Predictions depend on visible data and the simulator’s rules.
 - **History** — Experiment with the orders recorded at the end of that turn. Moving to another recorded turn shows its historical results. It does not recompute the past.
+
 - **Finished game** — Try orders locally from a player’s perspective, including the last turn. Active replay playback and the level editor are excluded.
 
 The client may keep local edits in its turn cache. Reload the game to start over. Back in the current editable turn, **Apply** and the transfer cancellation button save real changes again.
 
-## Change the icon color
+## Settings
 
 In both **Modern** and **Classic**, select **DirectCargoRelay** directly below **Game Settings** in the left dashboard menu. If the sidebar is hidden, look for the shortcut at the start of the overview.
 
 In **Icon color**, choose Lime (default), cyan or Planets.nu gray. Your choice applies to all games in this browser. The installed script version appears at the bottom left of the dialog, next to **Done**.
 
+**Additional transfer options** are off by default. Unavailable rows show the reason. Disabled options hide the corresponding rows. Enabling these options increases the complexity of orders and cancellations. Always check free cargo and fuel space, the available MegaCredit balance, matching torpedo types and other planned transfers with the recipient.
+
+### Enable MegaCredits transfers
+
+Only existing planetary MegaCredits (MC) are available. DCR never sells supplies. MC take no cargo space. The maximum is 10,000 MC minus the visible balance on the target. For a hidden balance, DCR allows up to 10,000 MC and shows a notice. You cannot override this limit. Other transfers and purchases by the recipient may affect the actual space.
+
+### Enable torpedo transfers
+
+Use the normal starbase interface to stock the required torpedoes first. DCR never builds torpedoes or upgrades technology. The relay’s installed launchers determine the type. DCR uses only matching stock and leaves torpedoes on board the relay untouched. The game must allow direct ammunition transfers.
+
+A target without launcher capacity, a known unarmed target or a known type mismatch blocks the torpedo row. When the type is unknown, verify it with the recipient. The warning requires no extra confirmation. Incompatible ammunition may return and overload the relay. The prediction simulator may handle failures differently from the host.
+
+**Quantum Torpedoes** already stored at the base can be transferred by any race with a matching relay. Only the Federation can manufacture them at a suitably equipped starbase with the required advantage. Other races can use the MKT friendly code aboard a ship with Quantum Torpedo launchers and unload the torpedoes at a starbase. DCR warns non-Federation players and cannot verify the origin of the stock.
+
+### Enable fighter transfers
+
+The planet needs an owned starbase. Both ships need fighter bays and the game must allow direct ammunition transfers. Fighters already on the relay stay there.
+
+- **Automatically purchase missing fighters** is off by default. DCR uses unprotected stock first. If enabled, it buys only the shortfall for this order, even from an empty base if the planet can afford at least one fighter. Each costs 100 MC, 3 KT Tritanium and 2 KT Molybdenum. DCR never automatically sells supplies to fund purchases. Sell them yourself first if necessary.
+- **Minimum fighters to retain on starbase** protects existing stock. **None (0)** is the default. **Maximum** protects the full capacity for this base type. **Custom amount** is capped at this base’s capacity without changing the saved preference. Neither option builds up the reserve. Changes apply only to new withdrawals. Saved orders and their cancellation are unaffected.
+- Both controls remain visible but inactive when fighter transfers are off. Their values are retained.
+
+Review the purchase cost before applying. MC, Tritanium and Molybdenum are shared with cargo transfers. Changing one amount updates the other limits. For example, with 60 fighters on the base and 40 protected, an order for 100 withdraws 20 and buys 80 for 8,000 MC, 240 KT Tritanium and 160 KT Molybdenum.
+
 ## Capacity and possible losses
 
-**Max** uses the available stock and the estimated free space on the target. Fuel has a separate tank. Other resources share the cargo hold. The calculation accounts for your other pending transfers to that ship at the same location.
+**Max** uses available stock and estimated free space. Fuel has a separate tank. Fighters and torpedoes share the cargo hold with normal cargo.
 
-**Max is an estimate.** When the target’s load is hidden, DCR assumes an empty ship and deducts your other pending transfers. Even when the load is visible, the owner may load more cargo or fuel during the turn. DCR cannot reserve space on another player’s ship.
+**Max is an estimate.** When the target’s load is hidden, DCR assumes an empty ship. Even when the load is visible, the owner may load more cargo or fuel during the turn. DCR cannot reserve space on another player’s ship.
 
 **Free on relay** shows how much the relay could take back right now. Torpedoes and fighters use cargo space. Scheduled ammunition counts toward the target’s load and the possible return. MegaCredits take no cargo space. Fuel only fits in the tank. If a foreign transfer fails, returned cargo may overload the relay. The host can then reduce both the returned cargo and the cargo already on board. Excess fuel may also be lost.
 
@@ -63,13 +94,17 @@ Planets.nu describes repeated transfers to one foreign ship with reloading from 
 
 Each relay ship can have one destination at a time. Review the existing order and check whether the dialog says **Local simulation** before changing it.
 
-- **Cancel transfer** returns the six resources listed above to the planet in one click. This includes cargo and fuel originally scheduled from the ship in the standard dialog. The relay is not refueled. Unsaved edits are discarded. In a simulation, only the local copy changes.
-- **Cancel cargo & fuel** appears for a mixed order. It returns the same resources to the planet and leaves **MegaCredits, torpedoes and fighters scheduled for the original destination**. The saved destination above the resource list still applies if you select another ship in the draft.
-- **Clear draft** clears unsaved entries without saving. This is the only clearing action when the saved order contains just MegaCredits or ammunition. To cancel those items, use the standard transfer dialog.
-- **Reset** restores the starting amounts for the selected target. **Close** or **Esc** discards your edits and leaves any saved order intact.
-- **Apply** saves the amounts shown. Reducing an amount or replacing an order returns unused cargo and fuel to the planet. Changing targets requires confirmation. Remove ammunition and MegaCredits in the standard transfer dialog before switching targets.
+- **Cancel transfer** returns enabled cargo, fuel and MC to the planet, and ammunition to the starbase. This includes items originally loaded from the relay in the regular dialog. The relay is not refueled. Only the displayed copy changes in a simulation.
+- **Cancel cargo & fuel** or **Cancel enabled items** leaves disabled items scheduled for the original destination. Read the order summary above the resource list. Cancellation always applies to the saved order, even if you have selected another target in the draft.
 
-For example, an order for ship #88 contains 500 KT of Duranium, 20 KT of fuel, 300 MC and 10 torpedoes. Click **Cancel cargo & fuel** to return the Duranium and fuel to the planet. Ship #88 is still scheduled to receive 300 MC and 10 torpedoes. Confirm compatibility with the recipient before sending ammunition. DCR does not check torpedo types.
+- **Clear draft** clears unsaved entries. Use the regular transfer dialog to cancel items DCR cannot manage.
+- **Reset** restores the starting amounts for the selected target. **Close** or **Esc** discards your edits and leaves any saved order intact.
+
+- **Apply** saves the amounts shown. Changing targets requires confirmation. You cannot redirect an order with protected items. Decreasing a fighter order refunds DCR purchases first, then returns stock.
+
+**Canceling fighters** returns stock and manually scheduled fighters to the base and refunds only verified DCR purchases to the planet. If the returned stock does not fit, the whole cancellation is refused. Free the required space in the regular client and retry. DCR will never dismantle unrelated purchases to make room.
+
+**No purchase data available?** Without a matching receipt, all scheduled fighters must fit on the base and no purchase costs are refunded. This can happen on a different device, after clearing browser storage or after manually changing the order. Always review the cancellation summary first.
 
 Only pending orders can be canceled. Transfers already processed by the host cannot be reversed.
 
@@ -77,7 +112,7 @@ A successful save confirms that the client saved the order. Delivery depends on 
 
 ## Privacy and credits
 
-The script stores only your icon color locally in this browser, across games. It makes no independent network requests, loads no external scripts and includes no tracking.
+DCR stores your icon color and transfer preferences in this browser across games. Enabling automatic fighter purchases requires local storage to reverse live purchases. Records identify the game, player, turn, planet, base, relay and target and track the order quantity, DCR purchase count and base construction count. They are removed when the purchase is fully reversed or on a later live load of the same game and player after the turn advances. Simulated purchases stay in memory. DCR makes no independent network requests, loads no external scripts and includes no tracking.
 
 Developed by Darian_Sturmfels with AI-assisted programming using ChatGPT.
 
