@@ -14,11 +14,16 @@ const fixture = demo.slice(demo.indexOf('function example()'), demo.indexOf('con
 function setup({known = false, local = false} = {}) {
   // Drive the timeout deterministically without waiting or making a request.
   let timer;
-  const box = {
+  const items = new Map();
+  const storage = {
+    get length(){return items.size},key:i=>Array.from(items.keys())[i],
+    getItem:k=>items.get(k)??null,setItem:(k,v)=>items.set(k,v),removeItem:k=>items.delete(k)
+  };
+  const box = {localStorage:storage,
     setTimeout(fn, ms) { timer = {fn, ms}; return 1; },
     clearTimeout() { timer = null; }
   };
-  const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer};';
+  const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer, options, maxAmount, allocation, available, pruneOrders};';
   const instrumented = script.replace(/^\s*boot\(\);(?=\s*\}\)\(\);)/m, '\n' + hook);
   assert.notEqual(instrumented, script);
   vm.runInNewContext(fixture + '\nglobalThis.state = example();\n' + instrumented, box);
@@ -40,7 +45,7 @@ function setup({known = false, local = false} = {}) {
     return draft;
   }
   const apply = (d, accept = false) => api.commit(d, false, accept, () => {});
-  return {...box.state, order, apply, ...api, timer: () => timer};
+  return {...box.state, order, apply, ...api,items,storage,timer: () => timer};
 }
 
 test('release files share a single version, code and public description', () => {
@@ -107,11 +112,10 @@ test('known target with room allows 1,200 KT through the 2 KT relay', () => {
   assert.equal(p.duranium,600);
 });
 
-test('another own order reduces target room even without full information', () => {
+test('another own order blocks even when the target load is hidden', () => {
   const {rst,order,inspect} = setup();
   rst.ships.push({ownerid:1,transfertargettype:2,transfertargetid:88,transferduranium:1199});
-  assert.equal(inspect(order(2)).over,true);
-  assert.equal(inspect(order(2)).confirmRisk,true);
+  assert.match(inspect(order(2)).error,/already assigned/);
 });
 
 test('known overloaded target still requires confirmation with adequate relay space', () => {
@@ -251,13 +255,12 @@ for (const known of [false, true]) {
     assert.equal(s.transferneutronium,601);
   });
 
-  test(title+' accounts for other orders at the exact limit', () => {
+  test(title+' blocks a second relay at any amount', () => {
     const {rst,order,inspect} = setup({known});
     rst.ships.push({ownerid:1,transfertargettype:2,transfertargetid:88,
       transferduranium:100,transferneutronium:20});
-    assert.equal(inspect(order(1100,580)).confirmRisk,false);
-    assert.equal(inspect(order(1101,580)).confirmRisk,true);
-    assert.equal(inspect(order(1100,581)).confirmRisk,true);
+    for (const [cargo,fuel] of [[1,0],[1100,580],[1101,580],[1100,581]])
+      assert.match(inspect(order(cargo,fuel)).error,/already assigned/);
   });
 }
 
@@ -441,4 +444,367 @@ test('excluded Horwasp hulls remain unavailable as recipients', () => {
     t.hullid = id;
     assert.equal(context(g),null);
   }
+});
+
+function advanced(kind='fighters',local=false) {
+  const x = setup({known:true,local});
+  const {s,t,g,rst,options,context,snapshot,draft,commit,cancelTransfer}=x;
+  if (kind==='fighters') {
+    Object.assign(s,{hullid:5,bays:4,ammo:12});
+    Object.assign(t,{hullid:6,bays:4});
+  } else if (kind==='torpedoes') {
+    Object.assign(s,{hullid:3,torps:2,torpedoid:10,ammo:12});
+    Object.assign(t,{hullid:4,torps:3,torpedoid:10});
+  }
+  options[kind]=true;
+  const snap=()=>snapshot(context(g));
+  const edit=(values={},target=t)=>{
+    const d=draft(snap(),target);
+    Object.assign(d.qty,values);
+    return d;
+  };
+  return {...x,sb:rst.starbases[0],stock:rst.stock[0],snap,edit,
+    send:(values,target)=>commit(edit(values,target),true,false,()=>{}),
+    cancel:()=>cancelTransfer(snap(),()=>{})};
+}
+
+for (const local of [false,true]) {
+  const mode=local?'local':'live';
+  test(mode+' mixed purchase restores minerals, cash, base and ship in one cancellation',()=>{
+    const {options,send,cancel,p,s,sb,g,items}=advanced('fighters',local);
+    Object.assign(options,{megacredits:true,purchase:true,reserve:'custom',custom:40});
+    sb.builtfighters=15;
+    send({fighters:100,megacredits:500,tritanium:50,molybdenum:10});
+    assert.deepEqual([p.megacredits,p.tritanium,p.molybdenum,p.supplies],[6500,160,500,200]);
+    assert.deepEqual([sb.fighters,sb.builtfighters,s.transferammo,s.ammo],[40,95,100,12]);
+    assert.equal(items.size,local?0:1);
+    assert.equal(sb.changed,local?undefined:1);
+    cancel();
+    assert.deepEqual([p.megacredits,p.tritanium,p.molybdenum,p.supplies],[15000,450,670,200]);
+    assert.deepEqual([sb.fighters,sb.builtfighters,s.transferammo,s.ammo,s.transfertargetid],[60,15,0,12,0]);
+    assert.equal(items.size,0);
+    assert.equal(g.calls,local?0:2);
+  });
+  test(mode+' torpedoes only move matching stock, even when it runs out',()=>{
+    const {s,sb,p,stock,rst,send,cancel,items,snap}=advanced('torpedoes',local);
+    stock.builtamount=3;
+    send({torpedoes:150});
+    assert.equal(stock.changed,local?undefined:1);
+    assert.equal(snap().pool.torpedoes,150);
+    assert.deepEqual([stock.amount,s.transferammo,s.ammo],[0,150,12]);
+    stock.amount+=100;
+    cancel();
+    assert.deepEqual([stock.amount,stock.builtamount,s.ammo,s.transferammo,rst.stock[1].amount],[250,3,12,0,90]);
+    assert.deepEqual([p.megacredits,p.tritanium,sb.fighters,items.size],[15000,450,60,0]);
+  });
+}
+for (const [type,max] of [[0,60],[1,80],[2,20],[3,120]]) {
+  test('reserve follows the starbase limit '+max+' without replenishment',()=>{
+    const {options,edit,sb,maxAmount,send,cancel}=advanced();
+    Object.assign(sb,{starbasetype:type,fighters:max});
+    Object.assign(options,{reserve:'custom',custom:70});
+    assert.equal(maxAmount(edit(),'fighters'),Math.max(0,max-70));
+    assert.equal(options.custom,70);
+    Object.assign(options,{reserve:'maximum',purchase:true});
+    sb.fighters=10;
+    send({fighters:15});
+    assert.deepEqual([sb.fighters,sb.builtfighters],[10,15]);
+    cancel();
+    assert.deepEqual([sb.fighters,sb.builtfighters],[10,0]);
+  });
+}
+test('increased reserve protects new withdrawals and a reduction refunds purchases first',()=>{
+  const {options,sb,p,send,cancel,items}=advanced();
+  options.purchase=true;
+  send({fighters:100});
+  assert.equal(p.megacredits,11000);
+  options.reserve='maximum';
+  options.purchase=false;
+  send({fighters:70});
+  assert.deepEqual([sb.fighters,sb.builtfighters,p.megacredits],[0,10,14000]);
+  send({fighters:30});
+  assert.deepEqual([sb.fighters,sb.builtfighters,p.megacredits,items.size],[30,0,15000,0]);
+  assert.throws(()=>send({fighters:31}),/stock/);
+  cancel();
+  assert.equal(sb.fighters,60);
+});
+test('empty base, no supply sale, shared minerals and MC, no silent reduction',()=>{
+  const {sb,p,edit,options,maxAmount,apply,send}=advanced();
+  sb.fighters=0;
+  Object.assign(options,{purchase:true,megacredits:true});
+  p.megacredits=99;
+  assert.ok(edit().cap.blocked.fighters);
+  p.megacredits=100;
+  assert.equal(maxAmount(edit(),'fighters'),1);
+  p.megacredits=10000;
+  p.tritanium=300;
+  const d=edit({fighters:90,tritanium:150,megacredits:2000});
+  assert.equal(maxAmount(d,'fighters'),50);
+  assert.equal(maxAmount(d,'megacredits'),1000);
+  assert.equal(maxAmount(d,'tritanium'),30);
+  assert.throws(()=>apply(d,true),/stock/);
+  assert.equal(d.qty.fighters,90);
+  send({fighters:50,tritanium:150,megacredits:2000});
+  assert.deepEqual([p.supplies,p.megacredits,p.tritanium],[200,3000,0]);
+});
+test('cancel refuses the entire mixed order if the starbase has been refilled',()=>{
+  const {options,sb,send,cancel,p,s,g,items}=advanced();
+  options.purchase=true;
+  send({fighters:90,duranium:100});
+  sb.fighters+=10;
+  assert.throws(cancel,/Free 10/);
+  assert.deepEqual([s.transferduranium,s.transferammo,p.duranium,p.megacredits,sb.builtfighters,g.calls,items.size],
+    [100,90,1700,12000,30,1,1]);
+  sb.fighters-=10;
+  cancel();
+  assert.equal(p.megacredits,15000);
+});
+test('fighter receipts remain independent across relays and manual purchases',()=>{
+  const {options,sb,s,t,u,p,g,rst,send,cancel,items}=advanced();
+  const other={...s,id:55};
+  const receiver={...t,id:u.id};
+  rst.ships.push(other,receiver);
+  options.purchase=true;
+  send({fighters:70});
+  g.shipScreen.ship=other;
+  send({fighters:25},receiver);
+  sb.builtfighters+=7;
+  g.shipScreen.ship=s;
+  cancel();
+  assert.deepEqual([sb.fighters,sb.builtfighters,p.megacredits,other.transferammo],[60,32,12500,25]);
+  g.shipScreen.ship=other;
+  cancel();
+  assert.deepEqual([sb.fighters,sb.builtfighters,p.megacredits,items.size],[60,7,15000,0]);
+});
+test('absent receipt restores stock only, never credits a speculative refund',()=>{
+  const {options,sb,s,p,send,cancel,items}=advanced();
+  options.purchase=true;
+  options.reserve='maximum';
+  sb.fighters=20;
+  send({fighters:30});
+  items.clear();
+  cancel();
+  assert.deepEqual([sb.fighters,sb.builtfighters,s.transferammo,p.megacredits],[50,30,0,12000]);
+});
+test('missing purchase data and insufficient space block a cancel',()=>{
+  const {options,sb,send,cancel,items}=advanced();
+  options.purchase=true;
+  send({fighters:61});
+  items.clear();
+  assert.throws(cancel,/Free 1/);
+  assert.equal(sb.builtfighters,1);
+});
+test('failed storage write precedes any changes and never charges the planet',()=>{
+  const {storage,sb,p,g,send,options}=advanced();
+  options.purchase=true;
+  storage.setItem=()=>{throw Error('quota')};
+  assert.throws(()=>send({fighters:70}),/browser storage/);
+  assert.deepEqual([sb.fighters,p.megacredits,g.calls],[60,15000,0]);
+});
+test('declined purchase or cancellation restores the exact receipt and inventory',()=>{
+  const {options,sb,p,s,g,items,send,cancel}=advanced();
+  const ok=g.save;
+  options.purchase=true;
+  g.save=()=>({wontSave:true});
+  assert.throws(()=>send({fighters:100}),/declined/);
+  assert.deepEqual([items.size,sb.fighters,p.megacredits],[0,60,15000]);
+  g.save=ok;
+  send({fighters:100});
+  const saved=[...items];
+  g.save=()=>({wontSave:true});
+  assert.throws(cancel,/declined/);
+  assert.deepEqual([...items],saved);
+  assert.deepEqual([sb.fighters,p.megacredits,s.transferammo],[0,11000,100]);
+});
+test('expired records only expire for this player in this game',()=>{
+  const {options,g,send,items,pruneOrders}=advanced();
+  options.purchase=true;
+  send({fighters:70});
+  g.nowTurn=16;
+  items.set('other','ok');
+  pruneOrders(g);
+  assert.deepEqual([...items],[['other','ok']]);
+});
+
+for (const known of [false,true]) test('MC hard ceiling, independent of cargo, full info '+known,()=>{
+  const {s,t,p,edit,apply,maxAmount,cancel,inspect}=advanced('megacredits');
+  t.fullinfo=known;
+  t.megacredits=9000;
+  s.megacredits=1234;
+  const max=known?1000:10000;
+  assert.equal(maxAmount(edit(),'megacredits'),max);
+  assert.throws(()=>apply(edit({megacredits:max+1}),true),/exceed/);
+  const d=edit({megacredits:max});
+  assert.equal(inspect(d).load,0);
+  apply(d);
+  assert.deepEqual([p.megacredits,s.megacredits,s.transfermegacredits],[15000-max,1234,max]);
+  cancel();
+  assert.deepEqual([p.megacredits,s.megacredits,s.transfermegacredits],[15000,1234,0]);
+});
+test('unknown torpedo type is advisory, known mismatches and unarmed hulls block',()=>{
+  const {s,t,edit,send,inspect}=advanced('torpedoes');
+  t.torpedoid=9;
+  assert.throws(()=>send({torpedoes:10}),/different torpedo/);
+  t.torps=0;
+  assert.throws(()=>send({torpedoes:10}),/no torpedo/);
+  t.fullinfo=false;
+  t.hullid=2;
+  assert.throws(()=>send({torpedoes:10}),/no torpedo/);
+  t.hullid=4;
+  const d=edit({torpedoes:150});
+  assert.equal(d.cap.torpKnown,false);
+  assert.equal(inspect(d).confirmRisk,false);
+  send({torpedoes:150});
+  assert.equal(s.transferammo,150);
+});
+test('non-Federation Quantum Torpedo stock is usable with no purchase ability',()=>{
+  const {s,t,send,stock,rst,cancel}=advanced('torpedoes');
+  s.torpedoid=t.torpedoid=11;
+  send({torpedoes:90});
+  assert.deepEqual([s.transferammo,stock.amount,rst.stock[1].amount],[90,150,0]);
+  cancel();
+  assert.equal(rst.stock[1].amount,90);
+});
+test('only enabled portions of the same native order are managed',()=>{
+  const {s,t,p,stock,options,send,cancel}=advanced('torpedoes');
+  Object.assign(s,{transfertargettype:2,transfertargetid:t.id,transfermegacredits:20,transferammo:30});
+  send({torpedoes:40});
+  assert.equal(stock.amount,140);
+  cancel();
+  assert.deepEqual([s.transfermegacredits,s.transfertargetid,stock.amount],[20,t.id,180]);
+  options.megacredits=true;
+  cancel();
+  assert.deepEqual([s.transfermegacredits,s.transfertargetid,p.megacredits],[0,0,15020]);
+});
+test('two active ammunition options use only the correct inventory',()=>{
+  const {options,send,s,stock,sb}=advanced();
+  options.torpedoes=true;
+  assert.throws(()=>send({torpedoes:1}));
+  send({fighters:20});
+  assert.deepEqual([s.transferammo,stock.amount,sb.fighters],[20,150,40]);
+});
+test('one MC from another own ship blocks only its target, cancel remains available',()=>{
+  const {rst,s,t,u,p,send,cancel,edit,apply}=advanced('megacredits');
+  send({megacredits:300});
+  const d=edit({megacredits:400});
+  rst.ships.push(u,{...s,id:23,transfertargetid:t.id,transfermegacredits:1});
+  assert.throws(()=>apply(d),/changed/);
+  assert.throws(()=>send({megacredits:400}),/assigned/);
+  cancel();
+  assert.equal(p.megacredits,15000);
+  send({megacredits:20},u);
+  assert.equal(s.transfertargetid,u.id);
+});
+test('foreign orders and empty target pointers do not block a relay',()=>{
+  const {rst,s,t,send}=advanced('megacredits');
+  rst.ships.push({...s,id:23,transfertargettype:2,transfertargetid:t.id},
+    {...s,id:24,ownerid:3,transfertargettype:2,transfertargetid:t.id,transferammo:5});
+  send({megacredits:1});
+  assert.equal(s.transfermegacredits,1);
+});
+test('game switches, stock identity and fresh target data are checked before saving',()=>{
+  const {options,edit,g,stock,rst,apply,t}=advanced('torpedoes');
+  options.megacredits=true;
+  const d=edit({torpedoes:20});
+  g.gameUsesDirectTransferMc=()=>false;
+  g.gameUsesDirectTransferAmmo=()=>false;
+  assert.throws(()=>apply(d),/changed/);
+  assert.ok(edit().cap.blocked.megacredits);
+  assert.ok(edit().cap.blocked.torpedoes);
+  g.gameUsesDirectTransferMc=g.gameUsesDirectTransferAmmo=()=>true;
+  rst.stock[0]={...stock};
+  assert.throws(()=>apply(d),/changed/);
+  const next=edit({torpedoes:20});
+  t.torpedoid=9;
+  assert.throws(()=>apply(next),/changed/);
+  assert.equal(g.calls,0);
+});
+test('fighter bays are checked by hull, including hidden targets',()=>{
+  const {edit,t,s,send}=advanced();
+  t.fullinfo=false;
+  t.hullid=2;
+  assert.throws(()=>send({fighters:5}),/target needs/);
+  s.hullid=1;
+  assert.match(edit().cap.blocked.fighters,/relay needs/);
+});
+test('target overflow confirmation includes fighter cargo, no checkbox for relay risk',()=>{
+  const {edit,inspect,t,apply}=advanced();
+  t.duranium=255;
+  assert.equal(inspect(edit({fighters:45})).confirmRisk,false);
+  const d=edit({fighters:46});
+  assert.throws(()=>apply(d),/risk/);
+  apply(d,true);
+});
+
+for (const saved of [true,false]) test('unconfirmed fighter reduction recovers after reload, server saved='+saved,()=>{
+  const {s,sb,p,g,rst,send,cancel,items,options,timer}=advanced();
+  options.purchase=true;
+  send({fighters:100});
+  const originals=[s,sb,p].map(o=>({...o}));
+  const normalSave=g.save;
+  g.save=()=>({willCallback:'once'});
+  send({fighters:80});
+  timer().fn();
+  assert.throws(cancel,/Reload the game/);
+  if (!saved) [s,sb,p].forEach((o,i)=>Object.assign(o,originals[i]));
+  const fresh={...rst};
+  g.currentTurn=()=>({rst:fresh});
+  g.save=normalSave;
+  cancel();
+  assert.deepEqual([p.megacredits,sb.builtfighters,sb.fighters,items.size],[15000,0,60,0]);
+});
+test('a later manual ammo edit cannot create a refund',()=>{
+  const {s,sb,p,send,cancel,options}=advanced();
+  options.purchase=true;
+  send({fighters:70});
+  s.transferammo=20;
+  cancel();
+  assert.deepEqual([sb.fighters,sb.builtfighters,p.megacredits],[20,10,14000]);
+});
+test('cancel after increasing the reserve and adding native fighters returns stock',()=>{
+  const {s,sb,t,send,cancel,options,p}=advanced();
+  sb.fighters=30;
+  Object.assign(s,{transfertargetid:t.id,transfertargettype:2,transferammo:20});
+  options.purchase=true;
+  send({fighters:70});
+  options.reserve='maximum';
+  cancel();
+  assert.deepEqual([sb.fighters,sb.builtfighters,p.megacredits],[50,0,15000]);
+});
+test('a fighter purchase still refunds when the reserve or purchase preference changes',()=>{
+  const {s,sb,options,send,cancel,p}=advanced();
+  options.purchase=true;
+  send({fighters:80,duranium:100});
+  options.fighters=false;
+  cancel();
+  assert.deepEqual([s.transferammo,s.transfertargetid,sb.fighters,p.duranium,p.megacredits],[80,88,0,1800,13000]);
+  options.fighters=true;
+  options.purchase=false;
+  cancel();
+  assert.deepEqual([s.transferammo,sb.fighters,p.megacredits],[0,60,15000]);
+});
+test('switching fighter recipients rebinds the receipt and leaves resources unchanged',()=>{
+  const {options,send,s,t,u,p,sb,cancel,rst}=advanced();
+  const next={...t,id:u.id};
+  rst.ships.push(next);
+  options.purchase=true;
+  send({fighters:110});
+  send({fighters:110},next);
+  assert.deepEqual([s.transfertargetid,p.megacredits,sb.builtfighters],[u.id,10000,50]);
+  cancel();
+  assert.equal(p.megacredits,15000);
+});
+test('no partial cancel when ammunition cannot return to an owned base',()=>{
+  const {s,t,rst,cancel,p}=advanced('torpedoes');
+  rst.starbases=[];
+  Object.assign(s,{transfertargettype:2,transfertargetid:t.id,transferammo:50,transferduranium:30});
+  assert.throws(cancel,/Cannot return ammunition/);
+  assert.deepEqual([s.transferammo,s.transferduranium,p.duranium],[50,30,1800]);
+});
+test('a local simulation must never mutate starbase or stock shared with Now',()=>{
+  const {rst,g,edit}=advanced('torpedoes',true);
+  g.currentTurn().rst.stock=rst.stock;
+  assert.match(edit().cap.blocked.torpedoes,/shared/);
+  g.currentTurn().rst.starbases=rst.starbases;
+  assert.match(edit().cap.blocked.torpedoes,/Starbase data/);
 });
