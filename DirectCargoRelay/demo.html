@@ -64,7 +64,7 @@ td:last-child{color:#7ee3dd;font-weight:600}footer{margin-top:20px}#summary{font
 </style></head>
 <body><main>
 <nav><span class="tag">Offline demo · 0.1.19</span><select id="example" aria-label="Scenario">
-<option value="base">NFC → empty LDSF</option><option value="full">Full LDSF · empty fuel tank</option><option value="partial">LDSF with 300 KT on board</option><option value="switch">Cancel a saved transfer · two ships</option><option value="unknown">Unknown target load</option><option value="returns">Return risk · cargo and fuel</option>
+<option value="base">NFC → empty LDSF</option><option value="full">Full LDSF · empty fuel tank</option><option value="partial">LDSF with 300 KT on board</option><option value="switch">Cancel a saved transfer · two ships</option><option value="mixed">Mixed order · keep MC and torpedoes</option><option value="unknown">Unknown target load</option><option value="returns">Return risk · cargo and fuel</option>
 </select></nav>
 <h1>Darian’s Direct Cargo Relay</h1>
 <div id="turnPicker"><label for="view" class="tag">Sample turn</label>
@@ -72,7 +72,7 @@ td:last-child{color:#7ee3dd;font-weight:600}footer{margin-top:20px}#summary{font
 <button id="advance" hidden>Next predicted turn</button></div>
 <p id="turnNote" aria-live="polite"></p><p id="guide"></p>
 <section><article><span class="tag">01 · Planet</span><b>#47 Stormhold</b><small id="stock"></small></article>
-<article><span class="tag">02 · Relay ship</span><b>#31 NFC · Relay</b><small id="relayLoad"></small></article>
+<article><span class="tag">02 · Relay ship</span><b id="relayName">#31 NFC · Relay</b><small id="relayLoad"></small></article>
 <article><span class="tag">03 · Target ship</span><b id="receiver"></b><small id="capacity"></small></article></section>
 <label id="layoutPicker"><span class="tag">Dashboard layout</span><select id="layout"><option value="modern">Modern</option><option value="classic">Classic</option></select></label>
 <div id="dashboardDemo"><div id="DashboardMenu"><ul><li><button class="dashboard-link" title="Game Settings" disabled><i class="fas fa-gear"></i><span class="dashboard-link-label">Game Settings</span><span class="dashboard-link-arrow"> »</span></button></li></ul></div><div id="DashboardContent"></div></div>
@@ -81,7 +81,7 @@ td:last-child{color:#7ee3dd;font-weight:600}footer{margin-top:20px}#summary{font
 <div id="rNavTop"><div class="rNavRight">›</div><div id="readyCheckBox">☑</div><div class="rNavLeft">‹</div><div class="reports" hidden>▤<span>2</span></div><div class="warnings">⚠<span>1</span></div><div id="unallbottom" title="Unload"><i class="fas fa-long-arrow-alt-down"></i><i class="fas fa-globe-americas"></i></div><div id="foreigntransfer" hidden>↗</div><div id="sendtomultisim" title="Battle Simulator"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2h2v5H3zm3-1h2v5H6zm3 1h2v4H9zm3 1h2v5h-2zM2 7h6v2H5v1h4V7h2v2h3v2l-2 2v3H5v-3l-3-3z"/></svg></div></div></div>
 <div id="options"><label><input id="warnOn" type="checkbox" checked> Warning</label><label><input id="reportOn" type="checkbox"> Reports</label><label><input id="transferOn" type="checkbox"> Transfer icon</label></div>
 <p>Choose DirectCargoRelay above to change the icon color. Click the globe with the up arrow below the ship name to transfer cargo.</p></div>
-<table><thead><tr><th>Resource</th><th>On planet</th><th>On board the NFC</th><th>In this order</th></tr></thead><tbody id="data"></tbody></table>
+<table><thead><tr><th>Resource</th><th>On planet</th><th>On the relay</th><th>In this order</th></tr></thead><tbody id="data"></tbody></table>
 <footer><strong id="summary" aria-live="polite"></strong><button id="restart">Reset scenario</button></footer>
 <p><small>This offline example never connects to a game. Next predicted turn illustrates a single transfer within known limits. It omits movement, other orders and the rest of the host sequence.</small></p>
 </main><script>
@@ -98,7 +98,9 @@ function example() {
     player:{id:1,raceid:9},isGameFinished:()=>false,currentTurnLoaded:()=>true,currentTurn:()=>({rst}),
     shipsAt:()=>rst.ships,planetAt:()=>p,getShip:id=>rst.ships.find(o=>o.id===id),
     getPlayer:id=>({username:['','Darian','Federation','Lizards'][id]}),
-    getHull:id=>({name:id===1?'Neutronic Fuel Carrier':'Large Deep Space Freighter',cargo:id===1?2:1200,fueltank:id===1?900:600}),
+    getHull:id=>id===3||id===4
+      ? {name:'Sample torpedo ship',cargo:id===3?100:600,fueltank:600}
+      : ({name:id===1?'Neutronic Fuel Carrier':'Large Deep Space Freighter',cargo:id===1?2:1200,fueltank:id===1?900:600}),
     sh:{isPod:o=>o.hullid>=200&&o.hullid<300},gameUsesFuel:()=>true,gameUsesSupplies:()=>true,
     registerPlugin(plugin){this.plugin=plugin;},loadWaypoints(){},map:{draw(){}},
     calls:0,save(ok){this.calls++;ok();return {willCallback:'once'}}};
@@ -149,16 +151,21 @@ function setView(){
  render();
  vgap.plugin?.processload();
 }
+const holdKeys=['clans','supplies','molybdenum','tritanium','duranium','ammo'];
+const holdUsed=ship=>holdKeys.reduce((n,k)=>n+ship[k],0);
 function canAdvance(){
  const target=a.rst.ships.find(o=>o.id===a.s.transfertargetid);
- return target?.fullinfo && target.neutronium+a.s.transferneutronium<=600 &&
-   ['clans','supplies','molybdenum','tritanium','duranium'].reduce((n,k)=>n+target[k]+a.s['transfer'+k],0)<=1200;
+ if(!target?.fullinfo) return false;
+ const hull=vgap.getHull(target.hullid);
+ return target.neutronium+a.s.transferneutronium<=hull.fueltank &&
+   holdUsed(target)+holdKeys.reduce((n,k)=>n+a.s['transfer'+k],0)<=hull.cargo;
 }
 el('advance').onclick=()=>{
  if(selectedView!=='future'||!canAdvance()) return;
  const next=copyState(views.future);
  const ship=next.s, recipient=next.rst.ships.find(o=>o.id===ship.transfertargetid);
- for(const k of ['neutronium','clans','supplies','molybdenum','tritanium','duranium']){
+ // The mixed sample uses compatible ships and sufficient MC capacity.
+ for(const k of ['neutronium', ...holdKeys, 'megacredits']){
    recipient[k]+=ship['transfer'+k];ship['transfer'+k]=0;
  }
  ship.transfertargettype=ship.transfertargetid=0;
@@ -181,17 +188,29 @@ function render(){
  el('turnNote').textContent='Turn '+vgap.settings.turn+' · '+message;
  const to=(s.transfertargetid||a.received)===u.id || !a.rst.ships.includes(t)?u:t;
  el('receiver').textContent='#'+to.id+' '+to.name;
- el('capacity').textContent=to.fullinfo?'Cargo '+['clans','supplies','molybdenum','tritanium','duranium'].reduce((n,k)=>n+to[k],0).toLocaleString('en-US')+' / 1,200 KT · Fuel '+to.neutronium+' / 600 KT':'Unknown load · up to 1,200 KT';
- const onBoard=['clans','supplies','molybdenum','tritanium','duranium','ammo'].reduce((n,k)=>n+s[k],0);
- el('relayLoad').textContent='Cargo '+onBoard+' / 2 KT · Fuel '+s.neutronium+' / 900 KT';
+ const hull=vgap.getHull(to.hullid), relay=vgap.getHull(s.hullid);
+ el('capacity').textContent=to.fullinfo
+   ? 'Cargo '+holdUsed(to)+' / '+hull.cargo.toLocaleString('en-US')+' KT · Fuel '+to.neutronium+' / '+hull.fueltank+' KT'+
+     (to.torps?' · '+to.megacredits+' MC · '+to.ammo+' torpedoes':'')
+   : 'Unknown load · up to '+hull.cargo.toLocaleString('en-US')+' KT';
+ el('relayName').textContent='#'+s.id+' '+s.name;
+ el('ShipScreen').textContent=el('relayName').textContent+' / Ship screen';
+ el('relayLoad').textContent='Cargo '+holdUsed(s)+' / '+relay.cargo+' KT · Fuel '+s.neutronium+' / '+relay.fueltank+' KT';
  el('stock').textContent=p.duranium.toLocaleString('en-US')+' KT Duranium';
  el('data').replaceChildren();
  for(const k of ['neutronium','duranium','tritanium','molybdenum','supplies','clans']){
    const row=el('data').insertRow();
    for(const v of [k[0].toUpperCase()+k.slice(1),p[k],s[k],s['transfer'+k]]) row.insertCell().textContent=v.toLocaleString('en-US');
  }
- const cargo=['duranium','tritanium','molybdenum','supplies','clans'].reduce((n,k)=>n+s['transfer'+k],0);
- el('summary').textContent=s.transfertargetid?'Order for #'+s.transfertargetid+' · '+cargo.toLocaleString('en-US')+' KT cargo · '+s.transferneutronium+' KT fuel':'No transfer scheduled';
+ if(s.torps){
+   for(const [key,name] of [['megacredits','MegaCredits'],['ammo','Torpedoes']]){
+     const row=el('data').insertRow();
+     for(const value of [name,'—',s[key],s['transfer'+key]]) row.insertCell().textContent=value;
+   }
+ }
+ const cargo=holdKeys.filter(k=>k!=='ammo').reduce((n,k)=>n+s['transfer'+k],0);
+ el('summary').textContent=s.transfertargetid?'Order for #'+s.transfertargetid+' · '+cargo.toLocaleString('en-US')+' KT cargo · '+s.transferneutronium+' KT fuel'+
+   (s.torps?' · '+s.transfermegacredits+' MC · '+s.transferammo+' torpedoes':''):'No transfer scheduled';
 }
 function reset(){
  const {s,t,u,p,rst}=example();
@@ -202,6 +221,15 @@ function reset(){
  if(mode==='full'){a.t.duranium=1200;hint='Atlas carries 1,200 KT of cargo and has an empty fuel tank. Open DirectCargoRelay and hover over Max. Only Neutronium has room left.'}
  if(mode==='partial'){a.rst.ships=[a.s,a.u];hint='Nova already carries 300 KT. Click Max in the Duranium row to fill the remaining 900 KT.'}
  if(mode==='switch'){a.rst.ships.push(a.u);a.s.transfertargettype=2;a.s.transfertargetid=88;a.s.transferduranium=500;a.p.duranium-=500;hint='Open the transfer dialog and click Cancel transfer to return 500 KT of Duranium to the planet. Choose Close instead to keep the order for Atlas.'}
+ if(mode==='mixed'){
+   Object.assign(s,{hullid:3,name:'Relay',torps:2,torpedoid:10,transfertargettype:2,transfertargetid:t.id,
+     transferduranium:500,transferneutronium:20,transfermegacredits:300,transferammo:10});
+   Object.assign(t,{hullid:4,name:'Atlas',torps:2,torpedoid:10});
+   p.duranium-=500;
+   p.neutronium-=20;
+   a.rst.ships.push(u);
+   hint='Choose Cancel cargo & fuel. Check that 500 KT of Duranium and 20 KT of fuel return to the planet while 300 MC and 10 torpedoes stay scheduled for #88.';
+ }
  if(mode==='unknown'){a.t.fullinfo=false;hint='Click Max for Duranium. You can send 1,200 KT without a checkbox. Add 1 KT to exceed the target limit and see the confirmation.'}
  if(mode==='returns'){
    a.t.fullinfo=false;
@@ -265,7 +293,9 @@ reset();
 // In either dashboard layout, use DirectCargoRelay below Game Settings.
 // Apply saves live orders. Apply locally changes only the displayed historical,
 // predicted or finished turn. Advance a prediction to let the client process it.
-// Cancel transfer uses the same mode. Close or Esc discards uncommitted edits.
+// Cancel transfer returns only the six resource rows to the planet. Pending
+// MegaCredits and ammunition keep their original destination. Close or Esc
+// discards uncommitted edits.
 //
 // The script stores only the icon color in localStorage. It loads no remote
 // code, collects no analytics and makes no network requests of its own.
@@ -275,7 +305,6 @@ reset();
   // Exclude Horwasp combat and transport hulls as foreign recipients.
   // Hive, Brood, Jacker and Soldier are separate from the pod check below.
   const EXCLUDED_TARGET_HULLS = new Set([115, 117, 118, 119]);
-  const STANDARD_MC_LIMIT = 10000; // Trade stations are exempt.
   const REFRESH_INTERVAL_MS = 500;
   const SAVE_TIMEOUT_MS = 30000;
   const SAVE_WARNING = 'Save not confirmed. DCR is paused for this turn. Reload the game and check the order.';
@@ -378,12 +407,16 @@ reset();
         (keys.includes(k) ? (!count(p[k]) || !count(s['transfer'+k])) : before[k] !== 0)))
       throw Error('Unrecognized transfer data. Use the standard transfer dialog.');
     const type = s.transfertargettype, tid = s.transfertargetid;
-    const pending = sum(before,goods) + ammo + money > 0;
+    // All positions share one destination. DCR owns only the six resource
+    // rows. Never use a native-only order to enable the cancellation button.
+    const hasGoods = sum(before,goods) > 0;
+    const hasExtras = ammo > 0 || money > 0;
+    const pending = hasGoods || hasExtras;
     if (pending && ![1,2,3].includes(type)) throw Error('Unknown transfer order. Check it in the standard transfer dialog.');
     const stamp = JSON.stringify([c.mode,g.gameId,g.settings.turn,g.player.id,s.id,s.x,s.y,p.id,keys,
       type,tid,before,pool,ammo,money,s.neutronium,s.hullid,
       ammo ? [...cargo,'ammo'].map(k=>s[k]) : null,money ? s.megacredits : null]);
-    return {...c,before,pool,ammo,money,type,tid,pending,stamp};
+    return {...c,before,pool,ammo,money,type,tid,pending,hasGoods,hasExtras,stamp};
   }
   // A failed transfer can come back to this ship. Scheduled goods are already
   // off the ship, so count only the cargo and ammunition still on board.
@@ -434,7 +467,8 @@ reset();
   function inspect(d) {
     const {a,qty,replace,cap} = d;
     const load = sum(qty,cargo) + a.ammo;
-    const total = load + qty[fuel] + a.money;
+    // Ammo counts against cargo space but cannot be edited or canceled here.
+    const total = sum(qty,goods);
     const over = (load>0 && load>cap.room) || (qty[fuel]>0 && qty[fuel]>cap.fuelRoom);
     const cargoGap = returnShortfall(load,cap.relay.room);
     const fuelGap = returnShortfall(qty[fuel],cap.relay.fuelRoom);
@@ -443,7 +477,7 @@ reset();
     // even if the recipient's load is hidden. Only target overflow needs consent.
     const confirmRisk = over;
     let error = '';
-    if (replace && (a.ammo || a.money)) error = 'To change the target, first remove ammunition and MegaCredits from the order in the standard transfer dialog.';
+    if (replace && a.hasExtras) error = 'Change the pending MegaCredits or ammunition in the standard transfer dialog before switching targets.';
     else if (goods.some(k => !count(qty[k]) || qty[k]>a.pool[k] || (!a.keys.includes(k) && qty[k]!==0)))
       error = 'Enter whole numbers up to the available stock.';
     else if (replace && !total) error = 'Enter quantities for the new target ship.';
@@ -473,43 +507,27 @@ reset();
     if (d.replace && !allowReplace) throw Error('Confirm the change of target ship.');
     if (check.confirmRisk && !acceptRisk)
       throw Error('Reduce the amounts or confirm the transfer risk.');
-    if (!check.total) throw Error('Use Cancel transfer to remove this order.');
+    if (!check.total) throw Error('Use the cancel button to return cargo and fuel to the planet.');
     saveOrder(a,qty,t.id,done);
   }
   function cancelTransfer(a,done) {
-    if (!a.pending) return;
+    if (!a.hasGoods) return;
     validate(a);
-    // These two fields originate in the standard ship dialog. Return them
-    // to the relay only if they fit. Never silently drop an item.
-    if (a.ammo) {
-      const hold = a.g.getHull(a.s.hullid)?.cargo;
-      const used = sum(a.s,[...cargo,'ammo']);
-      if (!count(hold) || !count(a.s.ammo) || !count(used) || used + a.ammo > hold)
-        throw Error('Free enough cargo space on the relay for the ammunition first.');
-    }
-    if (a.money && (!count(a.s.megacredits) || !count(a.s.megacredits+a.money) ||
-        (a.s.megacredits+a.money > STANDARD_MC_LIMIT && !a.g.isTradeStationHull?.(a.s.hullid))))
-      throw Error('Free enough room on the relay for the MegaCredits first.');
     saveOrder(a,dict(()=>0),0,done);
   }
   function saveOrder(a,qty,destination,done) {
     const {s,p,g} = a;
     const old = [s.changed,p.changed,s.transfertargettype,s.transfertargetid];
-    const extras = [];
-    if (!destination) {
-      for (const k of ['ammo','megacredits']) {
-        if (!s['transfer'+k]) continue;
-        extras.push([k,s[k],s['transfer'+k]]);
-        s[k] += s['transfer'+k];
-        s['transfer'+k] = 0;
-      }
-    }
     for (const k of a.keys) {
       p[k] = a.pool[k]-qty[k];
       s['transfer'+k] = qty[k];
     }
-    s.transfertargettype = destination ? 2 : 0;
-    s.transfertargetid = destination;
+    // Keep the original target ID AND type for a native order, even when
+    // the player has selected another destination in the unsaved draft.
+    if (!a.hasExtras) {
+      s.transfertargettype = destination ? 2 : 0;
+      s.transfertargetid = destination;
+    }
     // The local host clones the displayed ships and planets when advancing.
     // Leave their save flags intact and never call the server save path here.
     if (a.local) {
@@ -522,10 +540,6 @@ reset();
       for (const k of a.keys) {
         p[k] = a.pool[k]-a.before[k];
         s['transfer'+k] = a.before[k];
-      }
-      for (const [k,value,pending] of extras) {
-        s[k] = value;
-        s['transfer'+k] = pending;
       }
       [s.changed,p.changed,s.transfertargettype,s.transfertargetid] = old;
     };
@@ -958,18 +972,17 @@ reset();
         : 'Target load unknown. Limits assume an empty ship.'];
       info.push('Always check available space with the ship’s owner. Excess cargo may be lost.');
       if (cap.reserved || cap.reservedFuel) info.push('Space reserved by your other orders has been deducted ('+fmt(cap.reserved)+' KT cargo, '+fmt(cap.reservedFuel)+' KT fuel).');
-      if (a.ammo || a.money) info.push('The order keeps '+fmt(a.ammo)+' ammo and '+fmt(a.money)+' MC in the order.');
       if (a.g.gameUsesFuel() && !a.s.neutronium && !qty[fuel] && total) info.push('Warning! The relay ship needs fuel to transfer cargo.');
       $('#details').textContent = info.join(' ');
-      $('#prompt').hidden = !replace || !!(a.ammo || a.money);
+      $('#prompt').hidden = !replace || a.hasExtras;
       showRisk(d,check);
       const message = error || (replace && !$('#replace').checked ? 'Confirm the change of target ship.' :
         confirmRisk && !$('#over').checked ? 'Review the transfer risk.' : '');
-      $('#clear').disabled = busy || (!a.pending && a.keys.every(k=>qty[k]===0));
+      $('#clear').disabled = busy || (!a.hasGoods && a.keys.every(k=>qty[k]===0));
       $('#apply').disabled = !!message || busy || !total;
       // When all fields are zero the dedicated cancellation control suffices.
       $('#apply').hidden = !error && !total;
-      status(message || (!total ? 'All resources will return to the planet.' :
+      status(message || (!total ? 'Use the cancel button to return cargo and fuel to the planet.' :
         a.local ? 'Only this local turn will change.' : 'Apply saves the order in the game client.'),
         !!message && message!=='No changes yet.');
     }
@@ -977,9 +990,9 @@ reset();
       current = null;
       $('#apply').disabled = true;
       $('#apply').hidden = false;
-      $('#clear').disabled = busy || !base.pending;
+      $('#clear').disabled = busy || !base.hasGoods;
       $('#editor').hidden = true;
-      $('#reset').hidden = !base.pending;
+      $('#reset').hidden = !base.hasGoods;
       $('#reset').disabled = !target.value;
       $('#reset').title = 'Restore the starting quantities for the selected target.';
       $('#over').checked = $('#replace').checked = false;
@@ -1044,12 +1057,23 @@ reset();
         const destination = base.type===2 ? 'ship #'+base.tid : base.type===1 ? 'planet #'+base.tid : 'jettison';
         const note = $('#orderNote');
         note.hidden = !base.pending;
-        note.textContent = base.pending ? (base.local ? 'Cancel transfer removes the order locally (' :
-          'Cancel transfer immediately removes the saved order (')+destination+
-        '). Cargo and fuel go to the planet, even if they came from the relay. The relay is not refueled.' +
-          (base.ammo || base.money ? ' Ammunition and MegaCredits return to the relay.' : '') : '';
-        $('#clear').textContent = base.pending ? 'Cancel transfer' : 'Clear draft';
-        $('#clear').title = base.pending ? note.textContent : 'Set all unsaved quantities to zero without saving.';
+        const kept = [];
+        if (base.money) kept.push(fmt(base.money)+' MC');
+        if (base.ammo) kept.push(fmt(base.ammo)+' units of ammunition');
+        const cancelLabel = base.hasExtras ? 'Cancel cargo & fuel' : 'Cancel transfer';
+        const help = [];
+        if (base.hasGoods) {
+          help.push(cancelLabel+' immediately returns the cargo and fuel for '+destination+
+            ' to the planet'+(base.local ? ' in this simulation' : '')+
+            ', even if they came from the relay. The relay is not refueled.');
+        }
+        if (base.hasExtras) {
+          help.push('Still scheduled for '+destination+' — '+kept.join(' and ')+
+            '. Use the standard transfer dialog to change these amounts.');
+        }
+        note.textContent = help.join(' ');
+        $('#clear').textContent = base.hasGoods ? cancelLabel : 'Clear draft';
+        $('#clear').title = base.hasGoods ? note.textContent : 'Clear unsaved resource amounts only.';
         $('#context').textContent = label(c.p)+'  via  '+label(c.s);
         target.replaceChildren(new Option('Select a ship…',''));
         for (const t of c.targets.slice().sort((x,y)=>x.id-y.id)) {
@@ -1072,14 +1096,16 @@ reset();
     }
     function submit(cancel) {
       if (busy || !dialog.open || !base) return;
-      if (cancel ? !base.pending : !current || $('#apply').disabled) return;
+      if (cancel ? !base.hasGoods : !current || $('#apply').disabled) return;
       const name = cancel ? (base.type===2 ? 'ship #'+base.tid : base.type===1 ? 'planet #'+base.tid : 'jettison') : label(current.t);
       const local = base.local;
+      const action = cancel ? (base.hasExtras ? 'Canceled cargo and fuel only for ' : 'Canceled the order for ') :
+        'Updated the order for ';
       busy = true;
       $('#apply').disabled = $('#clear').disabled = true;
       const done = ok => {
         busy=false;
-        notice(ok ? (local ? 'DCR · Local simulation · ' : 'DCR · ')+(cancel?'Canceled the order for ':'Updated the order for ')+name+'.' :
+        notice(ok ? (local ? 'DCR · Local simulation · ' : 'DCR · ')+action+name+'.' :
           SAVE_WARNING,!ok);
         schedule();
       };
@@ -1090,14 +1116,14 @@ reset();
         if (busy) notice('DCR · Saving.');
       } catch (e) {
         busy=false;
-        $('#clear').disabled = !base.pending;
+        $('#clear').disabled = !base.hasGoods;
         refresh();
         status(e.message,true);
       }
     }
     $('#clear').onclick=()=>{
       if (!base || busy || !dialog.open) return;
-      if (base.pending) submit(true);
+      if (base.hasGoods) submit(true);
       else choose();
     };
     $('#apply').onclick=()=>submit(false);

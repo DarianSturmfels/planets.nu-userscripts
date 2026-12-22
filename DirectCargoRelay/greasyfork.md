@@ -15,7 +15,7 @@ Install the script with a userscript manager such as Tampermonkey and reload [Pl
 3. Choose the target ship. Enter whole numbers, use the 1, 10, 100 and 1,000 step buttons, or click **Max** for a resource.
 4. Check the target limits and **Free on relay**. If prompted, reduce the amounts or tick **I accept the risk of loss**. In a live turn, click **Apply** to save the order through the game client. In a simulation, click **Apply locally**.
 
-The dialog supports Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans where available.
+DCR edits six resources where available — Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans. Manage MegaCredits, torpedoes and fighters in the standard Planets.nu transfer dialog.
 
 ## Try a transfer in the Time Machine
 
@@ -25,7 +25,7 @@ The dialog shows **Local simulation** and the turn number in past and predicted 
 - **History** — Experiment with the orders recorded at the end of that turn. Moving to another recorded turn shows its historical results. It does not recompute the past.
 - **Finished game** — Try orders locally from a player’s perspective, including the last turn. Active replay playback and the level editor are excluded.
 
-The client may keep local edits in its turn cache. Reload the game to start over. Back in the current editable turn, **Apply** and **Cancel transfer** save real changes again.
+The client may keep local edits in its turn cache. Reload the game to start over. Back in the current editable turn, **Apply** and the transfer cancellation button save real changes again.
 
 ## Change the icon color
 
@@ -39,7 +39,7 @@ In **Icon color**, choose Lime (default), cyan or Planets.nu gray. Your choice a
 
 **Max is an estimate.** When the target’s load is hidden, DCR assumes an empty ship and deducts your other pending transfers. Even when the load is visible, the owner may load more cargo or fuel during the turn. DCR cannot reserve space on another player’s ship.
 
-**Free on relay** shows how much the relay could take back right now. Ammunition uses cargo space. Fuel only fits in the tank. If a foreign transfer fails, returned cargo may overload the relay. The host can then reduce both the returned cargo and the cargo already on board. Excess fuel may also be lost.
+**Free on relay** shows how much the relay could take back right now. Torpedoes and fighters use cargo space. Scheduled ammunition counts toward the target’s load and the possible return. MegaCredits take no cargo space. Fuel only fits in the tank. If a foreign transfer fails, returned cargo may overload the relay. The host can then reduce both the returned cargo and the cargo already on board. Excess fuel may also be lost.
 
 The warning shows how much would **not fit if the entire order came back**. This is a capacity estimate, not a prediction of how much will be lost. For example, a 1,200 KT order and a relay with 2 KT free leave a shortfall of 1,198 KT on a full return.
 
@@ -54,11 +54,13 @@ Planets.nu describes repeated transfers to one foreign ship with reloading from 
 
 Each relay ship can have one destination at a time. Review the existing order and check whether the dialog says **Local simulation** before changing it.
 
-- **Clear draft** sets all unsaved amounts to zero when there is no saved order. It sends nothing to the game.
-- **Cancel transfer** immediately cancels this relay’s entire pending order with one click. In a simulation, it only changes the local copy. No second click on **Apply** is needed. The saved destination is shown above the resource list, even if you have selected a different target. Unsaved edits are discarded.
-- **Cargo and fuel go to the planet**, even for an order placed from the ship in the standard dialog. Canceling does not refuel the relay. Ammunition and MegaCredits from the standard transfer dialog return to the relay. If they do not fit, the order stays intact.
+- **Cancel transfer** returns the six resources listed above to the planet in one click. This includes cargo and fuel originally scheduled from the ship in the standard dialog. The relay is not refueled. Unsaved edits are discarded. In a simulation, only the local copy changes.
+- **Cancel cargo & fuel** appears for a mixed order. It returns the same resources to the planet and leaves **MegaCredits, torpedoes and fighters scheduled for the original destination**. The saved destination above the resource list still applies if you select another ship in the draft.
+- **Clear draft** clears unsaved entries without saving. This is the only clearing action when the saved order contains just MegaCredits or ammunition. To cancel those items, use the standard transfer dialog.
 - **Reset** restores the starting amounts for the selected target. **Close** or **Esc** discards your edits and leaves any saved order intact.
 - **Apply** saves the amounts shown. Reducing an amount or replacing an order returns unused cargo and fuel to the planet. Changing targets requires confirmation. Remove ammunition and MegaCredits in the standard transfer dialog before switching targets.
+
+For example, an order for ship #88 contains 500 KT of Duranium, 20 KT of fuel, 300 MC and 10 torpedoes. Click **Cancel cargo & fuel** to return the Duranium and fuel to the planet. Ship #88 is still scheduled to receive 300 MC and 10 torpedoes. Confirm compatibility with the recipient before sending ammunition. DCR does not check torpedo types.
 
 Only pending orders can be canceled. Transfers already processed by the host cannot be reversed.
 

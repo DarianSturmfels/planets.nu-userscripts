@@ -10,7 +10,7 @@ Send cargo and fuel from your planet to another player’s ship through one of y
 
 To install, open the Greasy Fork link in a browser with a userscript manager such as Tampermonkey, select **Install this script** and reload Planets.nu.
 
-To try the transfer dialog offline, download [demo.html](./DirectCargoRelay/demo.html) and open it in your browser. The demo uses sample data.
+To try the transfer dialog offline, download [demo.html](./DirectCargoRelay/demo.html) and open it in your browser. Choose **Mixed order · keep MC and torpedoes** to see how canceling cargo and fuel preserves the original destination for MegaCredits and ammunition.
 
 ## License
 

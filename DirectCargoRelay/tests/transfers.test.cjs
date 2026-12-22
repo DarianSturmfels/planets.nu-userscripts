@@ -153,19 +153,39 @@ test('an order cannot use stale information about the recipient', () => {
   assert.equal(g.calls,0);
 });
 
-test('cancel restores the planet pool and sends ammo and credits to the ship', () => {
-  const {s,p,g,cancelTransfer,context,snapshot} = setup();
-  Object.assign(s,{transferduranium:500,transferneutronium:20,transferammo:1,
-    transfermegacredits:10,transfertargettype:2,transfertargetid:88});
-  cancelTransfer(snapshot(context(g)),()=>{});
-  assert.equal(p.duranium,2300);
-  assert.equal(p.neutronium,1000);
-  assert.equal(s.neutronium,50);
-  assert.equal(s.ammo,1);
-  assert.equal(s.megacredits,10);
-  assert.equal(s.transfertargetid,0);
-  assert.equal(g.calls,1);
-});
+for (const local of [false,true]) {
+  const mode = local ? 'simulation' : 'live';
+  for (const [kind,mc,ammo] of [['goods only',0,0],['MC',300,0],['torpedoes',0,10],['fighters',0,8],['mixed',300,10]]) {
+    test(mode+' cancellation preserves native positions and their destination — '+kind, () => {
+      const {s,p,g,cancelTransfer,context,snapshot} = setup({local});
+      Object.assign(s,{transfertargettype:2,transfertargetid:88,transfermegacredits:mc,
+        transferammo:ammo,megacredits:10000,ammo:2,bays:kind==='fighters'?2:0,
+        torps:kind==='fighters'?0:2,changed:0});
+      const amounts = {duranium:500,neutronium:20,tritanium:4,molybdenum:1,clans:3,supplies:2};
+      const original = {...p};
+      for (const [k,v] of Object.entries(amounts)) s['transfer'+k] = v;
+      const cancel = () => cancelTransfer(snapshot(context(g)),()=>{});
+      cancel();
+      for (const [k,v] of Object.entries(amounts)) {
+        assert.equal(p[k],original[k]+v);
+        assert.equal(s['transfer'+k],0);
+      }
+      assert.equal(s.neutronium,50);
+      assert.equal(s.ammo,2);
+      assert.equal(s.megacredits,10000);
+      assert.equal(s.transferammo,ammo);
+      assert.equal(s.transfermegacredits,mc);
+      assert.equal(s.transfertargettype,mc||ammo?2:0);
+      assert.equal(s.transfertargetid,mc||ammo?88:0);
+      assert.equal(s.changed,local?0:1);
+      const after = JSON.stringify([p,s]);
+      cancel();
+      assert.equal(JSON.stringify([p,s]),after);
+      assert.equal(g.calls,local?0:1);
+    });
+  }
+}
+
 
 test('a known target with a full tank still allows cargo but flags any fuel', () => {
   const {t,order,inspect} = setup({known:true});
@@ -341,16 +361,79 @@ test('missing client methods or malformed reservations fail before mutation', ()
   assert.equal(p.duranium,1800);
 });
 
-test('trade station exception is preserved on cancellation', () => {
-  const {g,s,context,snapshot,cancelTransfer} = setup();
-  Object.assign(s,{megacredits:9999,transfermegacredits:2,transfertargettype:2,transfertargetid:88});
+test('native-only orders stay intact and allow adding resources to the same ship', () => {
+  const {g,s,p,context,snapshot,cancelTransfer,order,apply} = setup();
+  Object.assign(s,{transfermegacredits:300,transferammo:10,transfertargettype:2,transfertargetid:88});
   const a = snapshot(context(g));
-  assert.throws(()=>cancelTransfer(a,()=>{}),/MegaCredits/);
-  assert.equal(s.transfermegacredits,2);
-  g.isTradeStationHull = () => true;
-  cancelTransfer(a,()=>{});
-  assert.equal(s.megacredits,10001);
+  assert.equal(a.pending,true);
+  assert.equal(a.hasGoods,false);
+  cancelTransfer(a,()=>assert.fail('native-only orders must not save'));
+  assert.equal(g.calls,0);
+  apply(order(500));
+  assert.equal(g.calls,1);
+  assert.equal(s.transfermegacredits,300);
+  assert.equal(s.transferammo,10);
+  assert.equal(s.transfertargetid,88);
+  assert.equal(p.duranium,1300);
 });
+
+test('a different draft cannot reroute the remaining order, even after cancellation', () => {
+  const {g,s,u,rst,context,snapshot,draft,commit,cancelTransfer} = setup();
+  rst.ships.push(u);
+  Object.assign(s,{transfermegacredits:500,transferduranium:5,transfertargettype:2,transfertargetid:88});
+  for (const before of [true,false]) {
+    const a = snapshot(context(g));
+    const d = draft(a,u);
+    d.qty.duranium = 2;
+    assert.throws(()=>commit(d,true,true,()=>{}),/standard transfer dialog/);
+    if (before) cancelTransfer(a,()=>{});
+    assert.equal(s.transfertargetid,88);
+    assert.equal(s.transfermegacredits,500);
+    assert.equal(g.calls,1);
+  }
+});
+
+test('preserve the target type of a mixed planet or jettison order', () => {
+  for (const [type,id] of [[1,41],[3,0]]) {
+    const {g,s,snapshot,context,cancelTransfer} = setup();
+    Object.assign(s,{transfertargettype:type,transfertargetid:id,transferduranium:5,
+      transfermegacredits:type===1?10:0,transferammo:type===3?1:0});
+    cancelTransfer(snapshot(context(g)),()=>{});
+    assert.equal(s.transfertargettype,type);
+    assert.equal(s.transfertargetid,id);
+    assert.equal(s.transferduranium,0);
+  }
+});
+
+test('a rejected mixed cancellation rolls back the resources without touching native entries', () => {
+  const {g,s,p,snapshot,context,cancelTransfer} = setup();
+  Object.assign(s,{transfertargettype:2,transfertargetid:88,transferneutronium:20,
+    transfermegacredits:300,transferammo:10,changed:0});
+  g.save = () => ({wontSave:true});
+  const before = JSON.stringify([s,p]);
+  assert.throws(()=>cancelTransfer(snapshot(context(g)),()=>{}),/declined/);
+  assert.equal(JSON.stringify([s,p]),before);
+});
+
+test('a native order changed after opening the dialog cannot be canceled from a stale draft', () => {
+  const {g,s,snapshot,context,cancelTransfer} = setup();
+  Object.assign(s,{transfertargettype:2,transfertargetid:88,transferneutronium:20});
+  const a = snapshot(context(g));
+  s.transfermegacredits = 1;
+  assert.throws(()=>cancelTransfer(a,()=>{}),/Game data has changed/);
+  assert.equal(g.calls,0);
+  assert.equal(s.transferneutronium,20);
+});
+
+test('pending ammo reserves space but never enables an empty resource order', () => {
+  const {s,g,order,inspect,apply} = setup({known:true});
+  Object.assign(s,{transfertargettype:2,transfertargetid:88,transferduranium:25,transferammo:10});
+  assert.equal(inspect(order(1190)).confirmRisk,false);
+  assert.equal(inspect(order(1191)).confirmRisk,true);
+  assert.throws(()=>apply(order(0),true),/cancel button/);
+  assert.equal(g.calls,0);
+});
+
 
 test('excluded Horwasp hulls remain unavailable as recipients', () => {
   const {t,g,context} = setup();

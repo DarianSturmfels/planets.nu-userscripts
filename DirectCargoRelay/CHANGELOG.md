@@ -2,6 +2,8 @@
 
 ## 0.1.19
 
+- Cancel only Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans. Pending MegaCredits, torpedoes and fighters keep their original destination.
+- Label mixed orders **Cancel cargo & fuel** and show the positions that will remain scheduled. Add a mixed order to the offline demo and test cancellation in live and simulated turns.
 - Ask for risk confirmation only above the displayed target cargo or fuel limit. Keep return shortfalls visible even when the target load is unknown.
 - Remind players to check capacity with the recipient, including in a Full Alliance.
 - Pause further live DCR changes on the affected turn after an unconfirmed save. Reload the game and verify the order before retrying.
