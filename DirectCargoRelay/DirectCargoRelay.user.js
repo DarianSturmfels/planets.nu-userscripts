@@ -903,7 +903,8 @@
     .max-wrap{display:flex;min-width:0}
     .max-wrap.blocked{cursor:not-allowed}
     .max-wrap button:disabled{pointer-events:none;opacity:1;color:#85909b;background:#202b36;border-color:#35414c}
-    .row .plus button{color:#8ce4ef;background:#103243}
+    #editor{--available:#8ce4ef;--locked:#969a9e}
+    .row .plus button{color:var(--available);background:#103243}
     .row input{width:100%;text-align:right;font-size:15px;font-weight:650;background:#07101d}
     .row input[aria-invalid=true]{border-color:#ff9968}
     .row.changed input{color:#80f0d7;border-color:#41b6b0}
@@ -957,11 +958,19 @@
     #custom:disabled{opacity:.55}
     #plan{font-size:13px;background:#102e3e;color:#a6f1ef;padding:8px 10px;border-radius:6px;white-space:pre-line;margin-top:8px}
     #advice{color:#ffcb84;font-size:13px;white-space:pre-line;margin-top:8px}
-    .row.locked{cursor:help}
-    .row.locked > :not(.fighterName):not(.reason){opacity:.62}
-    .row.locked button,.row.locked input{pointer-events:none}
-    .row.locked button:disabled{opacity:1}
-    .row .reason{grid-column:1/-1;color:#e0eaf5;font-size:12px;line-height:1.2}
+    .row.locked{cursor:help;margin:0 -10px;padding:10px;background:#101820;border-color:#303943;
+      box-shadow:inset 3px 0 #53606d;color:var(--locked)}
+    .row.locked button:disabled,.row.locked input:disabled{pointer-events:none;opacity:1;
+      color:var(--locked);-webkit-text-fill-color:currentColor;background:#242628;border-color:#404244}
+    .row.locked input:disabled{background:#16181a}
+    .row.locked .fighterBadge{background:#ad6a2b;color:#170e04}
+    .row .reason{grid-column:1/-1;display:flex;align-items:flex-start;gap:7px;
+      color:#c0c8d1;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+    .reason svg{flex:none;color:#aab3be;margin-top:1px}
+    #transferLegend{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:10px;font-size:12px;color:#afc5d9}
+    #transferLegend span{display:flex;align-items:center;gap:7px}
+    #transferLegend span::before{content:"";width:10px;height:10px;border-radius:3px;background:var(--available)}
+    #transferLegend span:last-child::before{background:var(--locked)}
     .row > span:first-child{overflow-wrap:anywhere}
     #target option:disabled{color:#b4bdc4}
     #preferences header small{color:#7ed9f3;font-weight:600;letter-spacing:.4px}
@@ -997,6 +1006,11 @@
     const root = host.attachShadow({mode:'open'});
     root.innerHTML = `<style>${css}</style>
       <button id="notice" lang="en" role="status" title="Close" hidden></button>
+      <template id="lockIcon">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+        </svg>
+      </template>
       <dialog aria-labelledby="title" lang="en">
         <header><div><h2 id="title">Darian’s Direct Cargo Relay</h2><div id="context"></div></div>
         <button id="close" aria-label="Close">✕</button></header>
@@ -1010,6 +1024,7 @@
             <div id="relaySpace"></div>
             <div class="row head"><span>Resource</span><span>Available</span><small>Reduce</small><small>Amount</small><small>Send to ship</small><small>Fill</small></div>
             <div id="rows"></div>
+            <div id="transferLegend"><span>Available transfer</span><span>Locked transfer</span></div>
             <div id="plan" aria-live="polite" hidden></div>
             <div id="advice" hidden></div>
             <label id="prompt" hidden><input type="checkbox" id="replace"> <span id="replaceText"></span></label>
@@ -1543,7 +1558,9 @@
           row.classList.add('locked');
           row.title=reason;
           for (const control of row.querySelectorAll('input,button')) control.disabled=true;
-          make('span',reason,row).className='reason';
+          const explanation=make('span',reason,row);
+          explanation.className='reason';
+          explanation.prepend($('#lockIcon').content.cloneNode(true));
         }
       }
       $('#editor').hidden=false;

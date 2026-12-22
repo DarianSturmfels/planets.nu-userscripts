@@ -23,6 +23,7 @@
 - Show the orange **BETA** badge beside Fighters in the transfer dialog and identify both fighter features as beta in the userscript description.
 - Check receipts and fighter orders against the values captured at load time before retrying recovery after an autosave. Store this snapshot in memory only.
 - Explain exact recovery requirements and how to inspect inconsistent purchase data. Add a partial cancellation example with an inconsistent receipt to the offline demo.
+- Distinguish locked transfers with gray controls, a dark background, a side stripe and a padlock beside the reason. Dim the BETA badge for locked fighters and add a two-item transfer legend.
 
 ## 0.1.19
 

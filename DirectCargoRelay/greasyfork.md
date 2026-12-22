@@ -25,6 +25,8 @@ Install the script with a userscript manager such as Tampermonkey and reload [Pl
 
 Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans are available where the game supports them. Enable the other resources separately in Settings. If your game client lacks a required function for an optional resource, its row names the missing function. Other supported resources remain available.
 
+The legend below the rows shows **Available transfer** in cyan and **Locked transfer** in gray. A locked row has gray controls and a padlock next to the reason. If only **Max** is grayed out, you can still edit the amount.
+
 ## One relay per target
 
 Each relay can have only one destination. DCR also requires an exclusive target for each relay. Another ship of yours sending even 1 MC to the same target blocks the target in DCR, whether you used DCR or the regular game dialog. Cancel that other order first or choose another target. Transfers from other players are outside DCR’s control.
