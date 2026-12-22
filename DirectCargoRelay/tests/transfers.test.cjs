@@ -10,20 +10,30 @@ const script = read('DirectCargoRelay.user.js');
 const demo = read('demo.html');
 const fixture = demo.slice(demo.indexOf('function example()'), demo.indexOf('const a=example()'));
 
+// A shared lock manager lets separate VM contexts behave like browser tabs.
+function lockManager() {
+  const held=new Set();
+  return {async request(name,options,run) {
+    assert.equal(options.ifAvailable,true);
+    if (held.has(name)) return run(null);
+    held.add(name);
+    try { return await run({name}); } finally { held.delete(name); }
+  }};
+}
+
 // Replace only the bootstrap in memory. The production script exposes no test API.
-function setup({known = false, local = false} = {}) {
+function setup({known = false, local = false, items=new Map(), locks=lockManager()} = {}) {
   // Drive the timeout deterministically without waiting or making a request.
   let timer;
-  const items = new Map();
   const storage = {
     get length(){return items.size},key:i=>Array.from(items.keys())[i],
     getItem:k=>items.get(k)??null,setItem:(k,v)=>items.set(k,v),removeItem:k=>items.delete(k)
   };
-  const box = {localStorage:storage,
+  const box = {localStorage:storage,navigator:{locks},document:{body:null},
     setTimeout(fn, ms) { timer = {fn, ms}; return 1; },
     clearTimeout() { timer = null; }
   };
-  const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer, options, maxAmount, allocation, available, pruneOrders, draftStatus};';
+  const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer, options, maxAmount, allocation, available, pruneOrders, draftStatus, recoverOrders, lockedSave, receiptList, deleteReceipts, boot};';
   const instrumented = script.replace(/^\s*boot\(\);(?=\s*\}\)\(\);)/m, '\n' + hook);
   assert.notEqual(instrumented, script);
   vm.runInNewContext(fixture + '\nglobalThis.state = example();\n' + instrumented, box);
@@ -58,6 +68,9 @@ test('release files share a single version, code and public description', () => 
   assert.ok(shared);
   assert.equal(shared[1].trim(), read('greasyfork.md').trim());
   assert.match(shared[1], /always responsible for confirming/);
+  assert.match(shared[1], /Manage fighter receipts/);
+  assert.match(shared[1], /Delete permanently/);
+  assert.match(shared[1], /Web Locks/);
   assert.match(shared[1], /Design philosophy and intended use/);
   assert.match(shared[1], /600 transfers of 2 KT/);
   assert.match(shared[1], /unconfirmed for 60 seconds/);
@@ -450,8 +463,8 @@ test('excluded Horwasp hulls remain unavailable as recipients', () => {
   }
 });
 
-function advanced(kind='fighters',local=false) {
-  const x = setup({known:true,local});
+function advanced(kind='fighters',local=false,shared={}) {
+  const x = setup({known:true,local,...shared});
   const {s,t,g,rst,options,context,snapshot,draft,commit,cancelTransfer}=x;
   if (kind==='fighters') {
     Object.assign(s,{hullid:5,bays:4,ammo:12});
@@ -620,13 +633,13 @@ test('declined purchase or cancellation restores the exact receipt and inventory
   assert.deepEqual([...items],saved);
   assert.deepEqual([sb.fighters,p.megacredits,s.transferammo],[0,11000,100]);
 });
-test('expired records only expire for this player in this game',()=>{
+test('expired records only expire for this player in this game',async()=>{
   const {options,g,send,items,pruneOrders}=advanced();
   options.purchase=true;
   send({fighters:70});
   g.nowTurn=16;
   items.set('other','ok');
-  pruneOrders(g);
+  await pruneOrders(g);
   assert.deepEqual([...items],[['other','ok']]);
 });
 
@@ -740,8 +753,8 @@ test('target overflow confirmation includes fighter cargo, no checkbox for relay
   apply(d,true);
 });
 
-for (const saved of [true,false]) test('unconfirmed fighter reduction recovers after reload, server saved='+saved,()=>{
-  const {s,sb,p,g,rst,send,cancel,items,options,timer}=advanced();
+for (const saved of [true,false]) test('unconfirmed fighter reduction recovers after reload, server saved='+saved,async()=>{
+  const {s,sb,p,g,rst,send,cancel,items,options,timer,recoverOrders}=advanced();
   options.purchase=true;
   send({fighters:100});
   const originals=[s,sb,p].map(o=>({...o}));
@@ -754,6 +767,8 @@ for (const saved of [true,false]) test('unconfirmed fighter reduction recovers a
   const fresh={...rst};
   g.currentTurn=()=>({rst:fresh});
   g.save=normalSave;
+  await recoverOrders(g);
+  assert.equal(JSON.parse([...items.values()][0]).pending,undefined);
   cancel();
   assert.deepEqual([p.megacredits,sb.builtfighters,sb.fighters,items.size],[15000,0,60,0]);
 });
@@ -894,3 +909,174 @@ for (const [name,kind] of [
     assert.equal(g.calls,1);
   });
 }
+
+function newTab(shared,server) {
+  const x=advanced('fighters',false,shared);
+  x.options.purchase=true;
+  if (server) for (const k of ['s','sb','p']) Object.assign(x[k],server[k]);
+  return x;
+}
+
+for (const saved of [true,false]) test('durable receipt survives stock changes after reload, saved='+saved,async()=>{
+  const shared={items:new Map()};
+  const x=newTab(shared);
+  x.sb.fighters=20;
+  x.options.reserve='maximum';
+  x.send({fighters:20});
+  const previous=newTab({},x);
+  x.g.save=()=>({willCallback:'once'});
+  x.send({fighters:10});
+  const y=newTab(shared,saved?x:previous);
+  await y.recoverOrders(y.g);
+  const purchased=saved?10:20;
+  assert.equal(y.snap().bought,purchased);
+  y.sb.fighters++;
+  assert.equal(y.snap().bought,purchased);
+  assert.ok(y.snap().canBuy);
+  y.cancel();
+  assert.deepEqual([y.sb.fighters,y.sb.builtfighters,y.p.megacredits,y.items.size],[21,0,15000,0]);
+});
+
+test('second tab cannot resolve, overwrite or delete an in-flight receipt',async()=>{
+  const shared={items:new Map(),locks:lockManager()};
+  const a=newTab(shared),b=newTab(shared);
+  const d=a.edit({fighters:70});
+  const normalSave=a.g.save;
+  let succeed;
+  a.g.save=ok=>{succeed=ok;return {willCallback:'once'};};
+  const saving=a.lockedSave(d.a.records.key,done=>a.commit(d,false,false,done));
+  const pending=[...a.items];
+  await b.recoverOrders(b.g);
+  assert.equal(b.snap().records.pending,true);
+  assert.throws(()=>b.send({fighters:1}),/unresolved/);
+  await b.pruneOrders({...b.g,nowTurn:16});
+  assert.deepEqual([...a.items],pending);
+  const stats=await b.deleteReceipts(b.receiptList());
+  assert.equal(stats.skipped,1);
+  assert.deepEqual([...a.items],pending);
+  await assert.rejects(b.lockedSave(d.a.records.key,()=>assert.fail()),/Another tab/);
+  succeed();
+  await saving;
+  assert.equal(a.snap().bought,10);
+  assert.ok(!b.snap().canBuy);
+  a.g.save=normalSave;
+  a.cancel();
+  assert.equal(a.items.size,0);
+});
+
+test('a late callback or a stale dialog cannot replace a newer record',()=>{
+  const x=newTab({});
+  let done;
+  x.g.save=ok=>{done=ok;return {willCallback:'once'};};
+  x.send({fighters:70});
+  const [key]=x.items.keys();
+  x.items.set(key,'newer');
+  done();
+  assert.equal(x.items.get(key),'newer');
+});
+
+test('ambiguous and unconfirmed saves remain pending, normal cargo stays available on reload',async()=>{
+  const shared={items:new Map()},a=newTab(shared);
+  a.g.save=()=>({willCallback:'once'});
+  a.send({fighters:70});a.timer().fn();
+  const staged=[...a.items];
+  await a.recoverOrders(a.g);
+  const b=newTab(shared,a);
+  b.sb.fighters++;
+  await b.recoverOrders(b.g);
+  assert.throws(b.cancel,/unresolved/);
+  b.send({duranium:1,fighters:70});
+  assert.equal(b.s.transferammo,70);
+  assert.deepEqual([...b.items],staged);
+  b.sb.fighters--;
+  await b.recoverOrders(b.g);
+  assert.deepEqual([...b.items],staged);
+});
+
+test('a fresh before-state with no previous order clears the staged receipt',async()=>{
+  const shared={items:new Map()},a=newTab(shared);
+  a.g.save=()=>({willCallback:'once'});
+  a.send({fighters:70});
+  const b=newTab(shared);
+  b.g.saveInProgress=1;
+  await b.recoverOrders(b.g);
+  assert.equal(b.items.size,1);
+  b.g.saveInProgress=0;
+  await b.recoverOrders(b.g);
+  assert.equal(b.items.size,0);
+});
+
+test('unsupported locking blocks purchases, preserving normal cargo and stock transfers',()=>{
+  const x=newTab({locks:null});
+  assert.equal(x.snap().canBuy,false);
+  assert.throws(()=>x.send({fighters:70}),/stock/);
+  x.send({duranium:1,fighters:2});
+  assert.equal(x.sb.fighters,58);
+  assert.equal(x.items.size,0);
+});
+
+for (const local of [false,true]) test('overfull mining station permits cargo and withdrawals only, local='+local,()=>{
+  const {sb,send,cancel,p,s}=advanced('fighters',local);
+  Object.assign(sb,{starbasetype:2,fighters:22});
+  send({duranium:1});
+  assert.equal(p.duranium,1799);
+  send({fighters:1});
+  assert.equal(sb.fighters,21);
+  assert.throws(cancel,/Free 2/);
+  assert.deepEqual([sb.fighters,s.transferammo],[21,1]);
+  send({fighters:2});
+  assert.equal(sb.fighters,20);
+});
+
+function twoRelays(local=false) {
+  const x=advanced('fighters',local);
+  const other={...x.s,id:55},receiver={...x.t,id:x.u.id};
+  x.rst.ships.push(other,receiver);
+  x.options.purchase=true;
+  x.send({fighters:70});
+  x.g.shipScreen.ship=other;
+  return {...x,other,receiver};
+}
+for (const local of [false,true]) test('temporary mismatch survives another relay purchase and cancellation, local='+local,()=>{
+  const x=twoRelays(local);
+  x.s.transferammo=69;
+  x.send({fighters:25},x.receiver);
+  assert.ok(!x.snap().records.entries[x.s.id]);
+  assert.equal(x.snap().records.orders[x.s.id].purchased,10);
+  x.cancel();
+  x.s.transferammo=70;
+  x.g.shipScreen.ship=x.s;
+  assert.equal(x.snap().bought,10);
+  x.cancel();
+  assert.deepEqual([x.sb.fighters,x.sb.builtfighters,x.p.megacredits,x.items.size],[60,0,15000,0]);
+});
+
+test('delete one selected receipt only and skip changed records',async()=>{
+  const x=twoRelays();
+  x.send({fighters:25},x.receiver);
+  x.items.set('other','keep');
+  x.items.set('darian-direct-cargo-relay.transfers','preferences');
+  const [group]=x.receiptList();
+  assert.equal(group.rows.length,2);
+  const old=JSON.stringify(x.rst);
+  const stats=await x.deleteReceipts([{...group,rows:group.rows.filter(row=>row.id==='31')}]);
+  assert.equal(stats.removed,1);
+  assert.equal((await x.deleteReceipts([group])).skipped,2);
+  assert.equal(x.receiptList()[0].rows[0].id,'55');
+  assert.equal(x.snap().bought,25);
+  assert.equal(JSON.stringify(x.rst),old);
+  assert.equal(x.items.get('other'),'keep');
+  assert.equal(x.items.get('darian-direct-cargo-relay.transfers'),'preferences');
+});
+
+test('slow down the startup poll after 30 seconds',()=>{
+  const x=setup();
+  x.boot();
+  for(let i=0;i<60;i++) {
+    assert.equal(x.timer().ms,500);
+    x.timer().fn();
+  }
+  assert.equal(x.timer().ms,5000);
+  x.timer().fn();
+  assert.equal(x.timer().ms,5000);
+});

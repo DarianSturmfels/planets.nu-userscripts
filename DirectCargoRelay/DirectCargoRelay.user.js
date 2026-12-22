@@ -159,46 +159,112 @@
 
   // One ledger per game, player, live turn and base. Each relay has one order.
   // Local predictions have separate RST objects and never write live receipts.
+  const checkedTurns = new WeakSet();
+  const receiptWarning = 'Fighter save unresolved. Reload the game and check the order before changing fighters.';
+  const lockWarning = 'Fighter purchases and refunds require browser support for Web Locks.';
+  function supportsLocks() {
+    return typeof navigator!=='undefined' && typeof navigator.locks?.request==='function';
+  }
+  function withReceiptLock(key,run) {
+    if (!supportsLocks()) throw Error(lockWarning);
+    return navigator.locks.request(key,{ifAvailable:true},lock=>{
+      if (!lock) throw Error('Another tab is saving fighters at this base. Reload the turn after it finishes.');
+      return run();
+    });
+  }
+  // Hold the lock through the client callback, immediate refusal or timeout.
+  function lockedSave(key,start) {
+    return withReceiptLock(key,()=>new Promise((resolve,reject)=>{
+      try { start(resolve); } catch (e) { reject(e); }
+    }));
+  }
+  function receiptKey(g,turn,planet,base) {
+    return recordPrefix + [g.gameId,g.player.id,turn,planet,base].join('.');
+  }
+  function parseReceipts(raw,sb) {
+    if (raw===null) return {};
+    if (typeof raw!=='string') throw Error();
+    const data = JSON.parse(raw);
+    if (!data || !count(data.built) || data.built>sb.builtfighters ||
+        !data.orders || typeof data.orders!=='object' || Array.isArray(data.orders)) throw Error();
+    let total = 0;
+    for (const [id,r] of Object.entries(data.orders)) {
+      if (!/^[1-9]\d*$/.test(id) || !count(r.target) || !r.target ||
+          !count(r.purchased) || !r.purchased || !count(r.quantity) || r.purchased>r.quantity) throw Error();
+      total += r.purchased;
+    }
+    if (total>data.built) throw Error();
+    return data.orders;
+  }
+
+  // Resolve a staged save once on a fresh live load. Opening a dialog in
+  // another tab must never turn that tab's cached state into a receipt.
+  async function recoverOrders(g) {
+    if (!supportsLocks() || !g?.player?.id || !g.gameId || g.disconnect || g.saveInProgress>0) return;
+    let view;
+    try { view=turnView(g); } catch { return; }
+    if (!view || view.local || checkedTurns.has(view.live) || uncertainTurns.has(view.live)) return;
+    const {live,turn}=view;
+    if (!Array.isArray(live.starbases)) return;
+    checkedTurns.add(live);
+    const player=g.player.id;
+    await Promise.all(live.starbases.map(async sb=>{
+      if (sb?.ownerid!==player || !count(sb.fighters) || !count(sb.builtfighters)) return;
+      const key=receiptKey(g,turn,sb.planetid,sb.id);
+      try {
+        const raw=localStorage.getItem(key);
+        if (!raw) return;
+        const data=JSON.parse(raw);
+        if (data?.pending!==true) return;
+        const relay=live.ships.find(o=>o.id===data.relay && o.ownerid===player);
+        const planet=live.planets.find(o=>o.id===sb.planetid && o.ownerid===player);
+        if (!relay || !planet || !sameSpot(relay,planet)) return;
+        const state=()=>JSON.stringify([relay.transfertargetid,relay.transferammo,sb.builtfighters,sb.fighters]);
+        const loaded=state();
+        const after=loaded===JSON.stringify(data.after), before=loaded===JSON.stringify(data.before);
+        if (before===after) return;
+        const resolved=after ? data.next : data.previous;
+        const order=parseReceipts(resolved,sb)[relay.id];
+        if (order && (relay.transfertargettype!==2 || relay.transfertargetid!==order.target ||
+            relay.transferammo!==order.quantity)) return;
+        await withReceiptLock(key,()=>{
+          const now=turnView(g);
+          if (!now || now.local || now.live!==live || now.turn!==turn || uncertainTurns.has(live) ||
+              g.disconnect || g.saveInProgress>0 || key!==receiptKey(g,turn,sb.planetid,sb.id) ||
+              !live.ships.includes(relay) || !live.starbases.includes(sb) || loaded!==state() ||
+              localStorage.getItem(key)!==raw) return;
+          if (resolved===null) localStorage.removeItem(key);
+          else localStorage.setItem(key,resolved);
+        });
+      } catch { /* Leave busy, inaccessible or inconsistent records untouched. */ }
+    }));
+  }
+
+  // Keep the entire ledger when updating one relay. Only verified entries
+  // can fund refunds. A manual change to another relay can be temporary.
   function ledger(c,sb) {
     const {g,s,p,rst,local,turn} = c;
-    const prefix = recordPrefix + g.gameId + '.' + s.ownerid + '.';
-    const key = prefix + turn + '.' + p.id + '.' + sb.id;
+    const key=receiptKey(g,turn,p.id,sb.id);
+    if (!local) checkedTurns.add(c.live);
+    const read=()=>local ? localRecords.get(rst)?.get(key) ?? null : localStorage.getItem(key);
     let raw = null, available = true;
     try {
-      if (local) raw = localRecords.get(rst)?.get(key) ?? null;
-      else {
-        if (!Number.isSafeInteger(+g.gameId) || +g.gameId <= 0) throw Error();
-        raw = localStorage.getItem(key);
+      if (!local && (!Number.isSafeInteger(+g.gameId) || +g.gameId<=0)) throw Error();
+      raw=read();
+    } catch { available=false; }
+    let orders={}, invalid=false, pending=false;
+    const entries={};
+    try {
+      pending=!!raw && JSON.parse(raw)?.pending===true;
+      if (!pending) orders=parseReceipts(raw,sb);
+      for (const [id,r] of Object.entries(orders)) {
+        const relay=rst.ships.find(o=>String(o.id)===id && o.ownerid===s.ownerid);
+        if (relay && sameSpot(relay,p) && relay.transfertargettype===2 &&
+            relay.transfertargetid===r.target && relay.transferammo===r.quantity) entries[id]=r;
       }
-    } catch { available = false; }
-    // A missing callback can mean either outcome. Only trust a pending
-    // receipt if fresh game data matches its before or after state exactly.
-    let entries = {}, invalid = false, resolved = raw;
-    if (raw !== null) {
-      try {
-        let data = JSON.parse(raw);
-        if (data?.pending) {
-          const relay = rst.ships.find(o=>o.id===data.relay && o.ownerid===s.ownerid);
-          const state = relay && [relay.transfertargetid,relay.transferammo,sb.builtfighters,sb.fighters];
-          if (JSON.stringify(state)===JSON.stringify(data.after)) resolved=data.next;
-          else if (JSON.stringify(state)===JSON.stringify(data.before)) resolved=data.previous;
-          else throw Error();
-          data = resolved===null ? {built:0,orders:{}} : JSON.parse(resolved);
-        }
-        if (!data || !count(data.built) || data.built > sb.builtfighters ||
-            !data.orders || typeof data.orders!=='object' || Array.isArray(data.orders)) throw Error();
-        let total = 0;
-        for (const [id,r] of Object.entries(data.orders)) {
-          if (!count(r.purchased) || !r.purchased || !count(r.quantity) || r.purchased>r.quantity) throw Error();
-          total += r.purchased;
-          const relay = rst.ships.find(o=>String(o.id)===id && o.ownerid===s.ownerid);
-          if (relay && sameSpot(relay,p) && relay.transfertargettype===2 &&
-              relay.transfertargetid===r.target && relay.transferammo===r.quantity) entries[id]=r;
-        }
-        if (total>data.built) throw Error();
-      } catch { entries={}; invalid=true; }
-    }
-    function write(value) {
+    } catch { invalid=true; }
+    function write(value,expected=raw) {
+      if (read()!==expected) throw Error('Fighter receipts changed. Reload the game.');
       if (local) {
         if (!localRecords.has(rst)) localRecords.set(rst,new Map());
         const map = localRecords.get(rst);
@@ -206,18 +272,72 @@
       } else if (value===null) localStorage.removeItem(key);
       else localStorage.setItem(key,value);
     }
-    return {key,raw,resolved,available,invalid,entries,write};
+    return {key,raw,available,invalid,pending,orders,entries,write};
   }
-  function pruneOrders(g) {
+  // One storage key covers a base. Offer individual receipts for settled
+  // orders, but keep both sides of an unresolved save together.
+  function receiptList() {
+    const groups=[];
+    for (let i=0;i<localStorage.length;i++) {
+      const key=localStorage.key(i);
+      if (!key?.startsWith(recordPrefix)) continue;
+      const suffix=key.slice(recordPrefix.length);
+      if (!/^\d+\.\d+\.\d+\.\d+\.\d+$/.test(suffix)) continue;
+      const [game,player,turn,planet,base]=suffix.split('.');
+      const raw=localStorage.getItem(key);
+      if (raw===null) continue;
+      const name='Game '+game+' · Player '+player+' · Turn '+turn+' · Planet '+planet+' · Base '+base;
+      let rows;
+      try {
+        const data=JSON.parse(raw);
+        if (data?.pending===true) rows=[{id:null,label:'Pending save · entire base record'}];
+        else rows=Object.entries(parseReceipts(raw,{builtfighters:Number.MAX_SAFE_INTEGER})).map(([id,r])=>({
+          id,label:'Relay #'+id+' → #'+r.target+' · '+r.purchased+' purchased'
+        }));
+      } catch { /* Offer malformed records as a single unit. */ }
+      if (!rows?.length) rows=[{id:null,label:'Unreadable or empty · entire base record'}];
+      groups.push({key,name,raw,rows});
+    }
+    return groups.sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));
+  }
+  async function deleteReceipts(groups) {
+    let removed=0, skipped=0;
+    for (const {key,raw,rows} of groups) {
+      try {
+        await withReceiptLock(key,()=>{
+          if (localStorage.getItem(key)!==raw) throw Error();
+          if (rows[0].id===null) localStorage.removeItem(key);
+          else {
+            const data=JSON.parse(raw);
+            for (const {id} of rows) delete data.orders[id];
+            if (Object.keys(data.orders).length) localStorage.setItem(key,JSON.stringify(data));
+            else localStorage.removeItem(key);
+          }
+          removed+=rows.length;
+        });
+      } catch { skipped+=rows.length; }
+    }
+    return {removed,skipped};
+  }
+
+  async function pruneOrders(g) {
     try {
       const now = Number(g.nowTurn);
-      if (!g.player || !g.gameId || !count(now) || !now || g.inHistory || g.inFuture) return;
+      if (!g.player || !g.gameId || !count(now) || !now || g.inHistory || g.inFuture ||
+          g.loadingHistory || !supportsLocks()) return;
+      const jobs=[];
       const prefix = recordPrefix + g.gameId + '.' + g.player.id + '.';
       for (let i=localStorage.length-1;i>=0;i--) {
         const k = localStorage.key(i);
-        if (k?.startsWith(prefix) && Number(k.slice(prefix.length).split('.')[0]) < now)
-          localStorage.removeItem(k);
+        if (!k?.startsWith(prefix)) continue;
+        const suffix=k.slice(prefix.length);
+        if (!/^\d+\.\d+\.\d+$/.test(suffix) || Number(suffix.split('.')[0])>=now) continue;
+        const raw=localStorage.getItem(k);
+        jobs.push(withReceiptLock(k,()=>{
+          if (localStorage.getItem(k)===raw) localStorage.removeItem(k);
+        }));
       }
+      await Promise.allSettled(jobs);
     } catch { /* Other features still work without persistent storage. */ }
   }
 
@@ -273,6 +393,7 @@
     const reserve = !fighters ? 0 : options.reserve==='maximum' ? limit :
       options.reserve==='custom' ? Math.min(options.custom,limit) : 0;
     const canBuy = fighters && options.purchase && records.available && !records.invalid &&
+      !records.pending && (local || supportsLocks()) &&
       !g.settings.isacademy && Object.keys(costs).every(k=>count(p[k]));
     const editableAmmo = keys.includes(kind);
     return {rows,keys,blocked,names,sb,item,limit,kind,records,bought,reserve,canBuy,
@@ -397,7 +518,8 @@
   function withdrawalError(a,qty) {
     if (!a.records) return '';
     const {stock,delta} = allocation(a,qty);
-    if (stock>a.limit) return 'Cannot return fighters. Free '+fmt(stock-a.limit)+' more fighter slots on the starbase. No changes made.';
+    if (a.records.pending && qty.fighters!==a.before.fighters) return receiptWarning;
+    if (stock>a.limit && stock>a.sb.fighters) return 'Cannot return fighters. Free '+fmt(stock-a.limit)+' more fighter slots on the starbase. No changes made.';
     if (stock<0 || (delta>0 && !a.canBuy)) return 'Fighter purchases are unavailable. Check settings, resources and browser storage.';
     if (delta<0 && (a.records.invalid || -delta>a.sb.builtfighters))
       return 'Fighter purchase data has changed. Check the order in the game client.';
@@ -516,14 +638,17 @@
     // Persist only DCR purchases. A failed storage write must not create
     // fighters that cannot subsequently be traced. Restore on refusal.
     let receipt, pendingReceipt;
-    if (records && (purchased || a.bought)) {
-      const orders = {...records.entries};
+    const fighterChange = qty.fighters!==a.before.fighters || (qty.fighters>0 && targetId!==a.tid);
+    if (records?.pending && fighterChange) throw Error(receiptWarning);
+    if (records && fighterChange && (purchased || records.orders[s.id])) {
+      if (!a.local && !supportsLocks()) throw Error(lockWarning);
+      const orders = {...records.orders};
       if (purchased) orders[s.id] = {target:targetId,quantity:qty.fighters,purchased};
       else delete orders[s.id];
       receipt = Object.keys(orders).length ? JSON.stringify({built:sb.builtfighters+delta,orders}) : null;
       if (receipt!==records.raw) {
         pendingReceipt = a.local ? receipt : JSON.stringify({
-          pending:true,relay:s.id,previous:records.resolved,next:receipt,
+          pending:true,relay:s.id,previous:records.raw,next:receipt,
           before:[s.transfertargetid,s.transferammo,sb.builtfighters,sb.fighters],
           after:[targetId,qty.fighters,sb.builtfighters+delta,stock]
         });
@@ -535,7 +660,7 @@
       for (const [obj,k,,old,had] of writes) {
         if (had) obj[k]=old; else delete obj[k];
       }
-      if (receipt!==undefined && receipt!==records.raw) records.write(records.raw);
+      if (receipt!==undefined && receipt!==records.raw) records.write(records.raw,pendingReceipt);
     };
     try { for (const [obj,k,value] of writes) obj[k]=value; }
     catch (e) { restore(); throw e; }
@@ -554,7 +679,7 @@
       if (timeout !== undefined) clearTimeout(timeout);
       if (ok && pendingReceipt!==undefined) {
         try {
-          if (localStorage.getItem(records.key)===pendingReceipt) records.write(receipt);
+          records.write(receipt,pendingReceipt);
         } catch { /* The staged record remains recoverable on the next load. */ }
       }
       if (!ok) uncertainTurns.add(a.live);
@@ -648,6 +773,16 @@
     #apply:enabled:hover{background:#b4faff}
     #status.error,#notice.error{color:#ffbf87}
     #preferences{width:min(440px,94vw)}
+    #receiptManager{border-top:1px solid #29415b;margin-top:12px;padding-top:12px;font-size:13px}
+    #receiptManager summary{cursor:pointer;color:#88e8ee;font-weight:600;font-size:14px}
+    #receiptManager p{margin:8px 0}
+    #receiptList,#deleteSummary{max-height:190px;overflow:auto;background:#08121c;padding:0 10px;margin:9px 0;border-radius:6px}
+    #receiptManager strong{display:block;color:#b9dbe6;margin:10px 0 4px;overflow-wrap:anywhere}
+    #receiptList label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:32px}
+    #receiptList input{accent-color:#64dce0}
+    #deleteSummary div{margin-bottom:6px}
+    #deleteReview p,#receiptStatus{color:#ffcb84}
+    #confirmDelete{color:#ffe8de;border-color:#c56856;background:#732d28}
     #preferences h3{margin:0 0 8px;font-size:15px;color:#dcf7ff}
     #options{margin-top:16px;padding-top:12px;border-top:1px solid #29415b}
     #options label,.custom{display:flex;align-items:center;gap:8px;cursor:pointer}
@@ -784,6 +919,19 @@
           <small>Check capacity and matching torpedo types with the recipient. DCR also manages existing orders for enabled resources.</small>
           <small id="privacy" hidden>Fighter purchases store order details in this browser so DCR can refund them.</small>
         </section>
+        <details id="receiptManager">
+          <summary>Manage fighter receipts</summary>
+          <p>Select receipts to remove from this browser. Check the game and turn before deleting.</p>
+          <div id="receiptList"></div>
+          <button type="button" id="reviewDelete" disabled>Review selection</button>
+          <div id="deleteReview" hidden>
+            <div id="deleteSummary"></div>
+            <p>Permanently delete these receipts? This cannot be undone. Game orders stay in place. DCR will lose the purchase information it needs for refunds.</p>
+            <button type="button" id="keepReceipts">Go back</button>
+            <button type="button" id="confirmDelete">Delete permanently</button>
+          </div>
+          <p id="receiptStatus" role="status"></p>
+        </details>
         <p id="prefNote" role="status"></p>
         <div id="prefBottom">
           <small id="scriptVersion"></small>
@@ -864,11 +1012,76 @@
       selected = validColor(event.newValue);
       reflectPreference();
     });
-    for (const btn of prefs.querySelectorAll('button')) btn.onclick=()=>prefs.close();
+    const cleanup=$('#receiptManager'), list=$('#receiptList'), review=$('#reviewDelete');
+    const deletion=$('#deleteReview'), result=$('#receiptStatus');
+    let groups=[], selection=[], deleting=false;
+    function showReceipts(message='') {
+      if (deleting) return;
+      selection=[];
+      deletion.hidden=true;
+      list.hidden=review.hidden=false;
+      review.disabled=true;
+      list.replaceChildren();
+      try {
+        groups=receiptList();
+        for (const group of groups) {
+          make('strong',group.name,list);
+          for (const row of group.rows) {
+            const label=make('label',null,list);
+            row.check=make('input',null,label);
+            row.check.type='checkbox';
+            row.check.disabled=!supportsLocks();
+            make('span',row.label,label);
+          }
+        }
+        if (!groups.length) make('p','No saved fighter receipts in this browser.',list);
+        review.hidden=!groups.length || !supportsLocks();
+        result.textContent=groups.length && !supportsLocks() ? 'Safe deletion requires Web Locks.' : message;
+      } catch { result.textContent='Cannot read browser storage.'; }
+    }
+    cleanup.ontoggle=()=>{ if (cleanup.open) showReceipts(); };
+    list.onchange=()=>{review.disabled=!list.querySelector('input:checked');};
+    review.onclick=()=>{
+      selection=groups.map(group=>({...group,rows:group.rows.filter(row=>row.check.checked)}))
+        .filter(group=>group.rows.length);
+      if (!selection.length) return;
+      const summary=$('#deleteSummary');
+      summary.replaceChildren();
+      for (const group of selection) {
+        make('strong',group.name,summary);
+        for (const row of group.rows) make('div',row.label,summary);
+      }
+      result.textContent='';
+      list.hidden=review.hidden=true;
+      deletion.hidden=false;
+      $('#keepReceipts').focus();
+    };
+    $('#keepReceipts').onclick=()=>{
+      selection=[];
+      deletion.hidden=true;
+      list.hidden=review.hidden=false;
+      review.focus();
+    };
+    $('#confirmDelete').onclick=async()=>{
+      if (deleting || !selection.length) return;
+      deleting=true;
+      $('#confirmDelete').disabled=$('#keepReceipts').disabled=true;
+      const {removed,skipped}=await deleteReceipts(selection);
+      deleting=false;
+      $('#confirmDelete').disabled=$('#keepReceipts').disabled=false;
+      showReceipts('Deleted '+removed+(removed===1 ? ' record.' : ' records.')+(skipped ?
+        ' Kept '+skipped+' because the data changed, was busy or could not be accessed.' : ''));
+    };
+    for (const btn of prefs.querySelectorAll('header button,#done')) btn.onclick=()=>prefs.close();
+
     function openPreferences(e) {
       e.preventDefault();
       e.stopPropagation();
       if (prefs.open || dialog.open) return;
+      cleanup.open=false;
+      selection=[];
+      deletion.hidden=true;
+      list.replaceChildren();
       reflectPreference();
       prefs.showModal();
       choices.querySelector(':checked').focus();
@@ -1010,9 +1223,11 @@
           ' · Purchased '+fmt(purchased)+' · Available to order '+fmt(available(a,qty,'fighters')));
         if (delta) lines.push((delta>0 ? 'Purchase cost' : 'Refund')+' · '+fmt(Math.abs(delta)*100)+
           ' MC · '+fmt(Math.abs(delta)*3)+' KT Tritanium · '+fmt(Math.abs(delta)*2)+' KT Molybdenum');
-        if (options.purchase && !a.canBuy)
+        if (info.pending) notes.push(receiptWarning);
+        else if (!a.local && !supportsLocks()) notes.push(lockWarning);
+        else if (options.purchase && !a.canBuy)
           notes.push('Fighter purchases unavailable. Check storage and the game mode.');
-        if (info.invalid || (a.before.fighters && !info.entries[a.s.id] && a.sb.builtfighters))
+        if (!info.pending && (info.invalid || (a.before.fighters && !info.entries[a.s.id] && a.sb.builtfighters)))
           notes.push('No verified purchase receipt for this order. Unverified fighters return to the base without a refund.');
       }
       if (a.keys.includes('megacredits') && !cap.mcKnown)
@@ -1223,6 +1438,7 @@
       if (lock) $('#apply').disabled = $('#clear').disabled = true;
     }
     function checkDraft(g,c) {
+      if (busy) return;
       const {discard,pause} = draftStatus(base,current,g,c);
       if (discard) {
         close();
@@ -1242,7 +1458,7 @@
       current = base = fields = null;
       schedule();
     }
-    function submit(cancel) {
+    async function submit(cancel) {
       if (paused || busy || !dialog.open || !base) return;
       if (cancel ? !base.hasGoods : !current || $('#apply').disabled) return;
       const name = cancel ? (base.type===2 ? 'ship #'+base.tid : base.type===1 ? 'planet #'+base.tid : 'jettison') : label(current.t);
@@ -1257,13 +1473,25 @@
           SAVE_WARNING,!ok);
         schedule();
       };
-      try {
-        if (cancel) cancelTransfer(base,done);
-        else commit(current,$('#replace').checked,$('#over').checked,done);
+      const original=base;
+      const send=finish=>{
+        if (!dialog.open || original!==base) { busy=false; finish?.(); return; }
+        const complete=ok=>{ finish?.(); done(ok); };
+        if (cancel) cancelTransfer(base,complete);
+        else commit(current,$('#replace').checked,$('#over').checked,complete);
         close();
         if (busy) notice('DCR · Saving.');
+      };
+      try {
+        const touchesFighters=base.records && (base.before.fighters || (!cancel && current.qty.fighters));
+        if (!local && touchesFighters && supportsLocks()) {
+          lockDraft(true);
+          await lockedSave(base.records.key,send);
+        } else send();
       } catch (e) {
         busy=false;
+        if (!dialog.open || original!==base) return;
+        lockDraft(false);
         $('#clear').disabled = !base.hasGoods;
         refresh();
         status(e.message,true);
@@ -1324,6 +1552,7 @@
         addPreferences();
         const active = client();
         const c = active===g ? context(g) : null;
+        if (c && !c.local && !checkedTurns.has(c.live)) recoverOrders(g);
         if (dialog.open) checkDraft(active,c);
         if (!c || busy) { unmount(); return; }
         const title = c.local ? 'DirectCargoRelay · '+c.mode+' · Local simulation' : 'DirectCargoRelay';
@@ -1341,16 +1570,21 @@
     function schedule() {
       if (!scheduled) { scheduled=true; requestAnimationFrame(sync); }
     }
-    pruneOrders(g);
-    g.registerPlugin({loadship:schedule,showmap:schedule,loadmap:schedule,processload:()=>{pruneOrders(g);schedule();},
+    const onTurnLoad=()=>{ pruneOrders(g); recoverOrders(g); schedule(); };
+    onTurnLoad();
+    g.registerPlugin({loadship:schedule,showmap:schedule,loadmap:schedule,processload:onTurnLoad,
       showsummary:schedule,loaddashboard:schedule,showdashboard:schedule,loadplanet:schedule,loadstarbase:schedule},'DarianDirectCargoRelay');
     window.addEventListener('resize',schedule);
     setInterval(()=>{ if (!document.hidden && (g.shipScreenOpen || !start.hidden || dialog.open)) schedule(); },REFRESH_INTERVAL_MS);
     schedule();
   }
+  let bootAttempts=0;
   function boot() {
     const g=client();
-    if (!document.body || typeof g?.registerPlugin!=='function') { setTimeout(boot,500); return; }
+    if (!document.body || typeof g?.registerPlugin!=='function') {
+      setTimeout(boot,bootAttempts++<60 ? 500 : 5000);
+      return;
+    }
     install(g);
   }
   boot();

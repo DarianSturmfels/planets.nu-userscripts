@@ -12,6 +12,10 @@
 - Identify missing client functions separately from game restrictions for optional resources.
 - Allow 60 seconds for save confirmation before pausing live orders for the turn.
 - Explain the small-relay use case and when DCR asks for risk confirmation. Refer to the host transfer phase by name.
+- Recover interrupted fighter purchases on a fresh live load. Protect pending saves from other tabs and preserve temporarily unmatched receipts for other relays.
+- Allow cargo transfers and withdrawals when a base is already over its fighter limit. Add an overfull mining station to the offline demo.
+- Add **Manage fighter receipts** to Settings with individual selection, review and explicit deletion. Skip changed or busy records.
+- Reduce startup polling from twice per second to once every five seconds after 30 seconds.
 
 ## 0.1.19
 
