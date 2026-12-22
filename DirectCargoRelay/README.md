@@ -11,7 +11,15 @@ To run the automated checks, use `node --test tests/transfers.test.cjs` in the D
 
 Darian’s Direct Cargo Relay lets you send resources from your planet to another player’s ship at the same location. One of your ships acts as the relay. You can enter the full amount at once, even when it exceeds the relay’s cargo capacity.
 
-For example, to send 1,200 KT of Duranium through a Neutronic Fuel Carrier with a 2 KT hold, click **+1000** once and **+100** twice. This creates one transfer order and leaves the relay’s own cargo on board for now. If delivery fails, returned cargo can overload the relay and cause the loss of goods already on board.
+## Design philosophy and intended use
+
+DCR is designed for moving large amounts of cargo from a planet through a small relay to another player’s much larger ship. **Exceeding the relay’s cargo capacity is an intended use of DCR.**
+
+Imagine sending 1,200 KT of Duranium through a Neutronic Fuel Carrier with a 2 KT hold to an empty Large Deep Space Freighter. The standard interface would take 600 transfers of 2 KT each. With DCR, click **+1000** once and **+100** twice, then apply one order. The relay keeps its own cargo on board. If delivery fails, returning cargo can overload the relay and put that cargo at risk too.
+
+The receiving ship’s current load is often hidden. To keep this common transfer quick, **DCR deliberately uses an advisory warning without an extra risk checkbox when the order fits within the target’s nominal cargo and fuel limits.** A small relay or a hidden target load alone never triggers that checkbox.
+
+When the load is visible, DCR uses the remaining cargo space and fuel tank space. Only exceeding a displayed target cargo or fuel limit requires explicit acceptance of the risk of loss. The separate 10,000 MC limit cannot be overridden.
 
 **You are always responsible for confirming available cargo and fuel space with the owner of the target ship before transferring, even in a Full Alliance.** Excess cargo that cannot be returned safely will be lost.
 
@@ -24,7 +32,7 @@ Install the script with a userscript manager such as Tampermonkey and reload [Pl
 3. Choose the target ship. Enter whole numbers, use the 1, 10, 100 and 1,000 step buttons, or click **Max** for a resource.
 4. Check the target limits and **Free on relay**. If prompted, reduce the amounts or tick **I accept the risk of loss**. In a live turn, click **Apply** to save the order through the game client. In a simulation, click **Apply locally**.
 
-Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans are available where the game supports them. Enable the other resources separately in Settings.
+Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans are available where the game supports them. Enable the other resources separately in Settings. If your game client lacks a required function for an optional resource, its row names the missing function. Other supported resources remain available.
 
 ## One relay per target
 
@@ -88,7 +96,7 @@ The warning shows how much would **not fit if the entire order came back**. This
 
 Editing amounts, resetting the draft or changing targets clears the risk confirmation. The same checks apply in local simulations.
 
-Planets.nu describes repeated transfers to one foreign ship with reloading from a planet in [Transfer Cargo Pane, note 8](https://help.planets.nu/transfer). See also [Annotated Host Order, step 14](https://help.planets.nu/host-order-commentary). DCR lets you enter the total in one step.
+Planets.nu describes repeated transfers to one foreign ship with reloading from a planet in [Transfer Cargo Pane, note 8](https://help.planets.nu/transfer). See also [Annotated Host Order – Transfers (ship to foreign ship)](https://help.planets.nu/host-order-commentary). DCR lets you enter the total in one step.
 
 ## Changing or canceling an order
 
@@ -108,7 +116,9 @@ Each relay ship can have one destination at a time. Review the existing order an
 
 Only pending orders can be canceled. Transfers already processed by the host cannot be reversed.
 
-A successful save confirms that the client saved the order. Delivery depends on host processing. If a save fails after dispatch or remains unconfirmed for 30 seconds, DCR pauses live transfers and cancellations for that turn. Reload the game and check the order before trying again. The server may already have received it. Closing the dialog or switching views does not resolve an uncertain save.
+If game data briefly disappears while the dialog is open, DCR keeps the draft in memory and pauses editing, applying and canceling. Close and Esc remain available. DCR resumes only after checking the original view, order, stock and selected target. If the underlying data has changed, close and reopen the dialog to review it. Switching games, players, turns or relay ships discards the draft.
+
+A successful save confirms that the client saved the order. Delivery depends on host processing. If a save fails after dispatch or remains unconfirmed for 60 seconds, DCR pauses live transfers and cancellations for that turn. Reload the game and check the order before trying again. The server may already have received it. Closing the dialog or switching views does not resolve an uncertain save.
 
 ## Privacy and credits
 

@@ -8,6 +8,10 @@
 - Protect an optional fighter reserve. Purchase only the shortfall on request. Share MC and mineral limits with cargo and never sell supplies automatically.
 - Store receipts for DCR fighter purchases locally. Return stock and refund verified purchases on cancellation. Refuse an incomplete return without changing the order.
 - Extend the offline examples, automated checks and guide for live orders and simulations.
+- Preserve drafts during brief client data outages. Pause Apply and cancellation until the original data is verified. Discard drafts on a change of view.
+- Identify missing client functions separately from game restrictions for optional resources.
+- Allow 60 seconds for save confirmation before pausing live orders for the turn.
+- Explain the small-relay use case and when DCR asks for risk confirmation. Refer to the host transfer phase by name.
 
 ## 0.1.19
 

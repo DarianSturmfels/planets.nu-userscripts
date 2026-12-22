@@ -52,7 +52,7 @@
   // Hive, Brood, Jacker and Soldier are separate from the pod check below.
   const EXCLUDED_TARGET_HULLS = new Set([115, 117, 118, 119]);
   const REFRESH_INTERVAL_MS = 500;
-  const SAVE_TIMEOUT_MS = 30000;
+  const SAVE_TIMEOUT_MS = 60000;
   const SAVE_WARNING = 'Save not confirmed. DCR is paused for this turn. Reload the game and check the order.';
   // A fresh server load replaces the live turn data. Reopening the dialog
   // or visiting the Time Machine must not clear an uncertain save.
@@ -221,6 +221,16 @@
     } catch { /* Other features still work without persistent storage. */ }
   }
 
+  // A missing optional API must only disable the resource that needs it.
+  function optionalMethod(g,name,...args) {
+    try {
+      if (typeof g[name]!=='function') return {issue:'Incompatible game client. Missing '+name+'().'};
+      return {value:g[name](...args)};
+    } catch {
+      return {issue:'Game client error. '+name+'() failed.'};
+    }
+  }
+
   // Capture the active turn's own objects. getStock can create records during
   // history playback, so never use it just to check availability.
   function sources(c,ammo,money) {
@@ -229,24 +239,31 @@
     const blocked = {}, names = {...titles};
     const h = g.getHull(s.hullid);
     const sb = rst.starbases?.find(b=>b.planetid===p.id && b.ownerid===s.ownerid && b.id>0);
-    const torp = s.torps>0 && s.torpedoid>0 ? g.getTorpedo?.(s.torpedoid) : null;
+    const mc = options.megacredits ? optionalMethod(g,'gameUsesDirectTransferMc') : {};
+    const ammoRule = options.fighters || options.torpedoes ? optionalMethod(g,'gameUsesAmmo') : {};
+    const direct = ammoRule.value ? optionalMethod(g,'gameUsesDirectTransferAmmo') : {};
+    const torpedo = options.torpedoes && s.torps>0 && s.torpedoid>0
+      ? optionalMethod(g,'getTorpedo',s.torpedoid) : {};
+    const torp = torpedo.value;
     const item = sb && torp && rst.stock?.find(o=>o.starbaseid===sb.id && o.stocktype===5 && o.stockid===s.torpedoid);
     if (torp?.name) names.torpedoes = torp.name + (/torpedo/i.test(torp.name) ? '' : ' torpedoes');
     const mixedHull = s.torps>0 && h?.fighterbays>0;
     const kind = mixedHull ? null : s.torps>0 ? 'torpedoes' : h?.fighterbays>0 ? 'fighters' : null;
-    const ammoIssue = !g.gameUsesAmmo?.() || !g.gameUsesDirectTransferAmmo?.()
+    const ammoIssue = ammoRule.issue || direct.issue || (!ammoRule.value || !direct.value
       ? 'Direct ammunition transfers are unavailable in this game.'
       : !sb ? 'An owned starbase is required.'
       : local && rst!==live && live.starbases?.includes(sb) ? 'Starbase data is shared with the live turn.'
-      : mixedHull ? 'Ambiguous ammunition type. Use the standard transfer dialog.' : '';
-    blocked.megacredits = !g.gameUsesDirectTransferMc?.() ? 'Direct MegaCredit transfers are unavailable in this game.'
-      : !count(p.megacredits) || !count(s.transfermegacredits) ? 'Planet or transfer balance unavailable.' : '';
-    blocked.torpedoes = ammoIssue || (!torp ? 'The relay needs torpedo launchers of a known type.'
+      : mixedHull ? 'Ambiguous ammunition type. Use the standard transfer dialog.' : '');
+    blocked.megacredits = mc.issue || (!mc.value ? 'Direct MegaCredit transfers are unavailable in this game.'
+      : !count(p.megacredits) || !count(s.transfermegacredits) ? 'Planet or transfer balance unavailable.' : '');
+    blocked.torpedoes = ammoIssue || torpedo.issue || (!torp ? 'The relay needs torpedo launchers of a known type.'
       : !item || !count(item.amount) || (!local && item.inserted) || !count(s.transferammo)
         ? 'No matching starbase stock record.'
       : rst!==live && live.stock?.includes(item) ? 'Stock is shared with the live turn.' : '');
-    const limit = sb && g.getStarbaseDefenseFighters?.(sb.starbasetype)?.fighters;
-    blocked.fighters = ammoIssue || (!(h?.fighterbays>0) ? 'The relay needs a fighter bay.'
+    const defense = options.fighters && sb && h?.fighterbays>0
+      ? optionalMethod(g,'getStarbaseDefenseFighters',sb.starbasetype) : {};
+    const limit = defense.value?.fighters;
+    blocked.fighters = ammoIssue || defense.issue || (!(h?.fighterbays>0) ? 'The relay needs a fighter bay.'
       : !count(limit) || !count(sb.fighters) || !count(sb.builtfighters) || !count(s.transferammo)
         ? 'Starbase fighter data unavailable.' : '');
     const keys = rows.filter(k=>!blocked[k]);
@@ -291,7 +308,9 @@
       type,tid,before,pool,ammo,money,s.neutronium,s.hullid,s.torps,s.torpedoid,
       s.ammo,s.megacredits,x.blocked,x.limit,x.canBuy,x.sb?.id,x.sb?.fighters,x.sb?.builtfighters,
       x.item?.id,x.item?.amount,x.records?.raw,x.records?.available]);
-    return {...c,...x,before,pool,type,tid,pending,hasGoods,hasExtras,stamp};
+    // The client can mutate objects in place while changing views.
+    const view = {game:g.gameId,player:g.player.id,relay:s.id,planet:p.id};
+    return {...c,...x,before,pool,type,tid,pending,hasGoods,hasExtras,stamp,view};
   }
   // A failed transfer can come back to this ship. Scheduled goods are already
   // off the ship, so count only the cargo and ammunition still on board.
@@ -408,10 +427,10 @@
 
   // Cancellation uses the original saved order even after the player changes
   // the selected destination. A draft never supplies the quantities to refund.
-  function validate(a) {
+  function validate(a,c = context(client())) {
     requireConfirmedTurn(a);
-    const g = client(), c = context(g);
-    if (!c || g !== a.g || c.s !== a.s || c.p !== a.p ||
+    const g = client();
+    if (!c || g !== a.g || c.g !== g || c.s !== a.s || c.p !== a.p ||
         c.mode !== a.mode || c.rst !== a.rst || c.live !== a.live)
       throw Error('Game data has changed. Close and reopen this dialog.');
     if (!a.local && (g.saveInProgress > 0 || g.disconnect)) throw Error('The game client is still saving or is offline. Try again.');
@@ -420,12 +439,15 @@
       throw Error('Game data has changed. Close and reopen this dialog.');
     return fresh;
   }
-  function commit(d, allowReplace, acceptRisk, done) {
-    const {a,t,qty} = d;
-    const c = validate(a);
+  function validateRecipient(c,d) {
+    const {t} = d;
     if (!c.targets.includes(t) || [t.id,t.ownerid,t.hullid].join('/') !== d.recipient ||
         JSON.stringify(capacity(c,t)) !== JSON.stringify(d.cap))
       throw Error('Game data has changed. Close and reopen this dialog.');
+  }
+  function commit(d, allowReplace, acceptRisk, done) {
+    const {a,t,qty} = d;
+    validateRecipient(validate(a),d);
     const check = inspect(d);
     if (check.error) throw Error(check.error);
     if (d.replace && !allowReplace) throw Error('Confirm the change of target ship.');
@@ -433,6 +455,23 @@
       throw Error('Reduce the amounts or confirm the transfer risk.');
     if (!check.total) throw Error('Use the cancel button to return enabled items.');
     saveOrder(a,qty,t.id,done);
+  }
+  // Missing data during a reload is not proof of a different view.
+  function draftStatus(a,d,g,c) {
+    const different = (id,original) => id>0 && original>0 && Number(id)!==Number(original);
+    if (g && (g!==a.g || different(g.gameId,a.view.game) ||
+      different(g.player?.id,a.view.player) || different(g.settings?.turn,a.turn) ||
+      different(g.shipScreen?.ship?.id,a.view.relay) ||
+      (c && (c.mode!==a.mode || different(c.p.id,a.view.planet))))) return {discard:true};
+    if (!g || !c || (d && !c.targets.some(t=>t.id===d.t.id)))
+      return {pause:'Game data temporarily unavailable. Draft preserved. Waiting for the game client.'};
+    try {
+      const fresh = validate(a,c);
+      if (d) validateRecipient(fresh,d);
+      return {};
+    } catch (e) {
+      return {pause:e.message || 'Check the game data. Close and reopen this dialog.'};
+    }
   }
   function cancelTransfer(a,done) {
     if (!a.hasGoods) return;
@@ -924,7 +963,7 @@
         font-size:15px;
       }`;
     document.head.append(styles);
-    let base, current, fields, busy = false, timer, scheduled = false, warned = false;
+    let base, current, fields, paused = false, busy = false, timer, scheduled = false, warned = false;
     function notice(text, error=false) {
       const n = $('#notice');
       n.textContent = text; n.hidden = false; n.classList.toggle('error',error);
@@ -1017,7 +1056,7 @@
     }
     function refresh() {
       const d = current;
-      if (!d) return;
+      if (paused || !d) return;
       const {a,cap,qty,replace} = d;
       const check = inspect(d);
       const {load,confirmRisk,error,total} = check;
@@ -1039,7 +1078,7 @@
         ? 'Space is based on visible cargo and fuel. Other players may change the load this turn.'
         : 'Target load unknown. Limits assume an empty ship.'];
       info.push('Always check available space with the ship’s owner. Excess cargo may be lost.');
-      if (a.g.gameUsesFuel() && !a.s.neutronium && !qty[fuel] && total) info.push('Warning! The relay ship needs fuel to transfer cargo.');
+      if (a.keys.includes(fuel) && !a.s.neutronium && !qty[fuel] && total) info.push('Warning! The relay ship needs fuel to transfer cargo.');
       $('#details').textContent = info.join(' ');
       $('#prompt').hidden = !replace || a.hasExtras;
       showRisk(d,check);
@@ -1054,6 +1093,7 @@
         !!message && message!=='No changes yet.');
     }
     function choose() {
+      if (paused) return;
       current = null;
       $('#apply').disabled = true;
       $('#apply').hidden = false;
@@ -1177,13 +1217,33 @@
         target.focus();
       } catch (e) { notice('DCR · '+e.message,true); }
     }
+    function lockDraft(lock) {
+      paused = target.disabled = $('#editor').inert = lock;
+      $('#reset').disabled = lock || !target.value;
+      if (lock) $('#apply').disabled = $('#clear').disabled = true;
+    }
+    function checkDraft(g,c) {
+      const {discard,pause} = draftStatus(base,current,g,c);
+      if (discard) {
+        close();
+        notice('View changed. Draft discarded.');
+      } else if (pause) {
+        if (!paused) lockDraft(true);
+        if ($('#status').textContent!==pause) status(pause,true);
+      } else if (paused) {
+        lockDraft(false);
+        if (current) refresh();
+        else choose();
+      }
+    }
     function close() {
       if (dialog.open) dialog.close();
+      lockDraft(false);
       current = base = fields = null;
       schedule();
     }
     function submit(cancel) {
-      if (busy || !dialog.open || !base) return;
+      if (paused || busy || !dialog.open || !base) return;
       if (cancel ? !base.hasGoods : !current || $('#apply').disabled) return;
       const name = cancel ? (base.type===2 ? 'ship #'+base.tid : base.type===1 ? 'planet #'+base.tid : 'jettison') : label(current.t);
       const local = base.local;
@@ -1210,7 +1270,7 @@
       }
     }
     $('#clear').onclick=()=>{
-      if (!base || busy || !dialog.open) return;
+      if (paused || !base || busy || !dialog.open) return;
       if (base.hasGoods) submit(true);
       else choose();
     };
@@ -1262,12 +1322,9 @@
       scheduled=false;
       try {
         addPreferences();
-        const c = context(g);
-        if (dialog.open && (!c || c.s!==base.s || c.p!==base.p || c.rst!==base.rst ||
-            c.mode!==base.mode || c.turn!==base.turn || c.live!==base.live)) {
-          close();
-          notice('View changed. Draft discarded.');
-        }
+        const active = client();
+        const c = active===g ? context(g) : null;
+        if (dialog.open) checkDraft(active,c);
         if (!c || busy) { unmount(); return; }
         const title = c.local ? 'DirectCargoRelay · '+c.mode+' · Local simulation' : 'DirectCargoRelay';
         if (start.title !== title) {
@@ -1276,10 +1333,7 @@
         }
         if (!dialog.open) placeButton();
       } catch(e) {
-        if (dialog.open) {
-          close();
-          notice('DCR · ' + e.message, true);
-        }
+        if (dialog.open) checkDraft(client(),null);
         unmount();
         if (!warned) { warned=true; console.warn('DCR: Check the game client',e); }
       }

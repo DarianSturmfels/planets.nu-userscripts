@@ -23,7 +23,7 @@ function setup({known = false, local = false} = {}) {
     setTimeout(fn, ms) { timer = {fn, ms}; return 1; },
     clearTimeout() { timer = null; }
   };
-  const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer, options, maxAmount, allocation, available, pruneOrders};';
+  const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer, options, maxAmount, allocation, available, pruneOrders, draftStatus};';
   const instrumented = script.replace(/^\s*boot\(\);(?=\s*\}\)\(\);)/m, '\n' + hook);
   assert.notEqual(instrumented, script);
   vm.runInNewContext(fixture + '\nglobalThis.state = example();\n' + instrumented, box);
@@ -58,6 +58,10 @@ test('release files share a single version, code and public description', () => 
   assert.ok(shared);
   assert.equal(shared[1].trim(), read('greasyfork.md').trim());
   assert.match(shared[1], /always responsible for confirming/);
+  assert.match(shared[1], /Design philosophy and intended use/);
+  assert.match(shared[1], /600 transfers of 2 KT/);
+  assert.match(shared[1], /unconfirmed for 60 seconds/);
+  assert.doesNotMatch(shared[1], /Annotated Host Order, step/i);
 });
 
 for (const [cargo, fuel, cargoGap, fuelGap] of [
@@ -325,7 +329,7 @@ test('a missing callback pauses the live turn and ignores a late success', () =>
   const results = [];
   g.save = ok => {succeed=ok;return {willCallback:'once'};};
   commit(order(100),false,false,ok=>results.push(ok));
-  assert.equal(timer().ms,30000);
+  assert.equal(timer().ms,60000);
   timer().fn();
   succeed();
   assert.deepEqual(results,[false]);
@@ -808,3 +812,85 @@ test('a local simulation must never mutate starbase or stock shared with Now',()
   g.currentTurn().rst.starbases=rst.starbases;
   assert.match(edit().cap.blocked.torpedoes,/Starbase data/);
 });
+
+for (const local of [false,true]) {
+  test((local?'local':'live')+' draft survives unavailable data and requires a fresh check',()=>{
+    const {g,order,draftStatus,context,rst,t,p,apply,s}=setup({known:true,local});
+    const d=order(917);
+    const status=()=>draftStatus(d.a,d,g,context(g));
+    const planets=rst.planets;
+    delete rst.planets;
+    assert.throws(()=>context(g),/planet list/);
+    assert.match(draftStatus(d.a,d,g,null).pause,/Draft preserved/);
+    assert.throws(()=>apply(d),/planet list/);
+    rst.planets=planets;
+    g.loadingHistory=true;
+    assert.match(status().pause,/Draft preserved/);
+    g.loadingHistory=false;
+    t.duranium++;
+    assert.match(status().pause,/changed/);
+    t.duranium--;
+    p.duranium--;
+    assert.match(status().pause,/changed/);
+    p.duranium++;
+    assert.equal(g.calls,0);
+    assert.equal(Object.keys(status()).length,0);
+    assert.equal(d.qty.duranium,917);
+    apply(d);
+    assert.equal(s.transferduranium,917);
+    assert.equal(g.calls,local?0:1);
+  });
+}
+
+test('a missing destination cannot silently redirect a draft to another ship',()=>{
+  const {g,order,draftStatus,context,rst,t,u}=setup();
+  const d=order(500);
+  rst.ships[1]=u;
+  assert.match(draftStatus(d.a,d,g,context(g)).pause,/Draft preserved/);
+  rst.ships[1]={...t};
+  assert.match(draftStatus(d.a,d,g,context(g)).pause,/changed/);
+  assert.equal(g.calls,0);
+});
+
+for (const [field,change] of [
+  ['game',g=>g.gameId++],['turn',g=>g.settings.turn++],
+  ['player',g=>g.player.id++],['relay',g=>g.shipScreen.ship.id++]
+]) {
+  test('discard the draft on an in-place '+field+' switch even during reload',()=>{
+    const {g,order,draftStatus}=setup();
+    const d=order(1200);
+    change(g);
+    assert.equal(draftStatus(d.a,d,g,null).discard,true);
+    assert.equal(g.calls,0);
+  });
+}
+
+for (const [name,kind] of [
+  ['gameUsesDirectTransferMc','megacredits'],
+  ['gameUsesAmmo','fighters'],['gameUsesDirectTransferAmmo','torpedoes'],
+  ['getTorpedo','torpedoes'],['getStarbaseDefenseFighters','fighters']
+]) {
+  test(name+' errors affect only the corresponding optional resource',()=>{
+    const {g,s,options,edit,send,t}=advanced(kind==='megacredits'?'fighters':kind);
+    options.megacredits=true;
+    const other=kind==='megacredits'?'fighters':'megacredits';
+    if (name.startsWith('gameUses')) {
+      g[name]=()=>false;
+      assert.match(edit().cap.blocked[kind],/unavailable in this game/);
+    }
+    g[name]=()=>{throw Error('client exception');};
+    assert.equal(edit().cap.blocked[kind],'Game client error. '+name+'() failed.');
+    delete g[name];
+    const pending=kind==='megacredits'?'transfermegacredits':'transferammo';
+    Object.assign(s,{[pending]:4,transfertargettype:2,transfertargetid:t.id});
+    const d=edit();
+    assert.equal(d.cap.blocked[kind],'Incompatible game client. Missing '+name+'().');
+    assert.ok(!d.a.keys.includes(kind));
+    assert.ok(d.a.keys.includes(other));
+    send({duranium:10,[other]:1});
+    assert.equal(s.transferduranium,10);
+    assert.equal(s[pending],4);
+    assert.equal(s.transfertargetid,t.id);
+    assert.equal(g.calls,1);
+  });
+}
