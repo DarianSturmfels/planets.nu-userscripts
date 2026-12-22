@@ -451,7 +451,7 @@
     const dialog = $('dialog'), target = $('#target'), rows = $('#rows');
     const start = document.createElement('button');
     start.type = 'button';
-    start.id = 'dcr-directbeam';
+    start.id = 'dcr-transfer-button';
     start.lang = 'en';
     start.title = 'DirectCargoRelay';
     start.setAttribute('aria-label',start.title);
@@ -600,39 +600,39 @@
       }
       #dcr-settings.dcr-compact .dashboard-link-arrow {display:none}
       #dcr-settings:focus-visible {outline:2px solid #83e9ec;outline-offset:-2px}
-      #dcr-directbeam {
+      #dcr-transfer-button {
         appearance:none;box-sizing:border-box;float:right;display:inline-flex;
         align-items:center;justify-content:center;flex:0 1 50px;min-width:28px;
         margin:0;padding:0;width:50px;height:40px;border:0;border-radius:0;
         color:var(--dcr-color,${palette.get(defaultColor)[1]});background:transparent;cursor:pointer;touch-action:manipulation;
         font-size:12px;line-height:1;box-shadow:none;
       }
-      #dcr-directbeam[hidden]{display:none!important}
-      #dcr-directbeam > *{pointer-events:none;color:inherit;font-size:inherit;line-height:1}
-      #dcr-directbeam > :first-child {display:inline-block;transform:rotate(180deg)}
-      #dcr-directbeam:is(:hover,:focus-visible){color:color-mix(in srgb,var(--dcr-color,${palette.get(defaultColor)[1]}) 55%,white);background:#12434d}
-      #dcr-directbeam:focus-visible{outline:1px solid var(--dcr-color,${palette.get(defaultColor)[1]});outline-offset:-2px}
+      #dcr-transfer-button[hidden]{display:none!important}
+      #dcr-transfer-button > *{pointer-events:none;color:inherit;font-size:inherit;line-height:1}
+      #dcr-transfer-button > :first-child {display:inline-block;transform:rotate(180deg)}
+      #dcr-transfer-button:is(:hover,:focus-visible){color:color-mix(in srgb,var(--dcr-color,${palette.get(defaultColor)[1]}) 55%,white);background:#12434d}
+      #dcr-transfer-button:focus-visible{outline:1px solid var(--dcr-color,${palette.get(defaultColor)[1]});outline-offset:-2px}
       /* Preserve native right-to-left order. Only visible items take up room.
          Keep the close chevron at the left, and shrink the gaps before icons. */
-      #rNavTop:has(> #dcr-directbeam:not([hidden])) {
+      #rNavTop:has(> #dcr-transfer-button:not([hidden])) {
         display:flex;flex-flow:row-reverse nowrap;align-items:center;
       }
-      #rNavTop:has(> #dcr-directbeam:not([hidden]))::before {
+      #rNavTop:has(> #dcr-transfer-button:not([hidden]))::before {
         order:99;margin-right:auto;flex:none;
       }
-      #rNavTop:has(> #dcr-directbeam:not([hidden])) > :is(.rNavLeft,.rNavRight,#readyCheckBox) {
+      #rNavTop:has(> #dcr-transfer-button:not([hidden])) > :is(.rNavLeft,.rNavRight,#readyCheckBox) {
         min-width:0;background-position-x:center;flex-shrink:1;
       }
-      #rNavTop:has(> #dcr-directbeam:not([hidden])) > :is(.reports,.warnings) {
+      #rNavTop:has(> #dcr-transfer-button:not([hidden])) > :is(.reports,.warnings) {
         margin:0;padding:0;flex:0 1 50px;min-width:0;text-align:center;
       }
-      #rNavTop:has(> #dcr-directbeam:not([hidden])) > :is(.reports,.warnings) > span {
+      #rNavTop:has(> #dcr-transfer-button:not([hidden])) > :is(.reports,.warnings) > span {
         right:max(0px,calc(50% - 19px));
       }
-      #rNavTop:has(> #dcr-directbeam:not([hidden])) > :is(#foreigntransfer,#unallbottom,#sendtomultisim) {
+      #rNavTop:has(> #dcr-transfer-button:not([hidden])) > :is(#foreigntransfer,#unallbottom,#sendtomultisim) {
         min-width:0;flex-shrink:1;
       }
-      body > #dcr-directbeam {
+      body > #dcr-transfer-button {
         position:fixed;z-index:2147483600;background:#0b1c22;width:40px;border-radius:50%;
         font-size:15px;
       }`;
