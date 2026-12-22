@@ -2,7 +2,7 @@
 
 [Install on Greasy Fork](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay) · [Report a problem](https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback) · [Apache 2.0](LICENSE)
 
-To try a transfer with sample data, download [the offline demo](demo.html) and open it in a browser. You can compare the current turn with a prediction without signing in to a game. Try **Fighters · reserve and purchase**, **Fighters · overfull mining station**, **Torpedoes · unknown launchers**, **Quantum torpedoes · existing stock**, **MegaCredits · hard limit** and **Exclusive target · another relay**. Open DirectCargoRelay in the sample dashboard to turn on optional resources. The demo has its own temporary storage. Reloading clears all sample orders and options.
+To try a transfer with sample data, download [the offline demo](demo.html) and open it in a browser. You can compare the current turn with a prediction without signing in to a game. Try **Fighters · reserve and purchase**, **Fighters · unresolved purchase**, **Fighters · overfull mining station**, **Torpedoes · unknown launchers**, **Quantum torpedoes · existing stock**, **MegaCredits · hard limit** and **Exclusive target · another relay**. Open DirectCargoRelay in the sample dashboard to turn on optional resources. The demo has its own temporary storage. Reloading clears all sample orders and options.
 
 To run the automated checks, use `node --test tests/transfers.test.cjs` in the DirectCargoRelay directory with Node.js 20 or later. The tests use sample data and never connect to a game.
 
@@ -71,7 +71,9 @@ A target without launcher capacity, a known unarmed target or a known type misma
 
 **Quantum Torpedoes** already stored at the base can be transferred by any race with a matching relay. Only the Federation can manufacture them at a suitably equipped starbase with the required advantage. Other races can use the MKT friendly code aboard a ship with Quantum Torpedo launchers and unload the torpedoes at a starbase. DCR warns non-Federation players and cannot verify the origin of the stock.
 
-### Enable fighter transfers
+### Enable fighter transfers · BETA
+
+**Fighter transfers and automatic purchases are beta features. Use them at your own risk.** Both are off by default. Live-game testing has been limited, especially for interrupted saves, delayed responses, manual edits and concurrent tabs. An unconfirmed purchase may prevent DCR from refunding the construction costs. After editing or canceling an order, verify the relay’s order, the planet’s resources and the base’s fighter inventory.
 
 The planet needs an owned starbase. Both ships need fighter bays and the game must allow direct ammunition transfers. Fighters already on the relay stay there.
 
@@ -103,18 +105,19 @@ Planets.nu describes repeated transfers to one foreign ship with reloading from 
 Each relay ship can have one destination at a time. Review the existing order and check whether the dialog says **Local simulation** before changing it.
 
 - **Cancel transfer** returns enabled cargo, fuel and MC to the planet, and ammunition to the starbase. This includes items originally loaded from the relay in the regular dialog. The relay is not refueled. Only the displayed copy changes in a simulation.
-- **Cancel cargo & fuel** or **Cancel enabled items** leaves disabled items scheduled for the original destination. Read the order summary above the resource list. Cancellation always applies to the saved order, even if you have selected another target in the draft.
-
+- **Cancel other resources** returns only the items that can safely be reversed. The summary shows which items stay scheduled for the original destination. This includes disabled resources, ammunition without a usable stock record and fighters that cannot safely be returned or refunded. If nothing can be returned, cancellation is unavailable. The saved order determines the quantities and destination even if you selected another target in the draft.
 - **Clear draft** clears unsaved entries. Use the regular transfer dialog to cancel items DCR cannot manage.
 - **Reset** restores the starting amounts for the selected target. **Close** or **Esc** discards your edits and leaves any saved order intact.
 
 - **Apply** saves the amounts shown. Changing targets requires confirmation. You cannot redirect an order with protected items. Decreasing a fighter order refunds DCR purchases first, then returns stock.
 
-**Canceling fighters** returns stock and manually scheduled fighters to the base and refunds only verified DCR purchases to the planet. If the returned stock does not fit, the whole cancellation is refused. Free the required space in the regular client and retry. If a base is already above its fighter limit, DCR still allows unrelated cargo transfers and withdrawals that reduce the excess. It blocks any increase above the limit. DCR will never dismantle unrelated purchases to make room.
+**Canceling fighters** returns stock and manually scheduled fighters to the base and refunds only verified DCR purchases to the planet. If the returned stock does not fit, all fighters stay in the order. You can still cancel the other resources. Free the required space in the regular client and retry. If a base is already above its fighter limit, DCR still allows unrelated cargo transfers and withdrawals that reduce the excess. It blocks any increase above the limit. DCR will never dismantle unrelated purchases to make room.
 
 **No purchase data available?** Without a matching receipt, all scheduled fighters must fit on the base and no purchase costs are refunded. This can happen on a different device, after clearing browser storage or after manually changing the order. Always review the cancellation summary first.
 
 If you temporarily change an order in the standard dialog, DCR keeps its receipt when you use a different relay at the same base. Restoring the original target and fighter quantity lets DCR verify the receipt again if the base construction count still supports it. Check the refund shown before editing or canceling the altered order itself.
+
+For example, if a purchase is unresolved, **Cancel other resources** can return 100 KT of Duranium and 20 KT of fuel while leaving all 70 fighters scheduled for the same ship. No fighters are dismantled and no purchase costs are refunded by that partial cancellation.
 
 Only pending orders can be canceled. Transfers already processed by the host cannot be reversed.
 
@@ -124,25 +127,30 @@ A successful save confirms that the client saved the order. Delivery depends on 
 
 ## Fighter receipts and multiple tabs
 
-After an interrupted save, reload the live turn. DCR compares the relay’s target and ammunition and the base’s construction count and fighter stock with the states recorded before and after the save. An exact match with one state restores the corresponding receipt data in browser storage. Later stock changes alone will no longer invalidate that recovery.
+After an interrupted save, reload the live turn. DCR checks the destination, scheduled ammunition, base construction count and fighter inventory. If the client is still saving, DCR retries the check after the save.
 
-If neither state can be verified, DCR preserves the pending record and pauses fighter changes at that base. Check the order in the game client. If another tab is saving, wait for it to finish and reload the turn. Use a single tab for editing whenever possible.
+- **New state verified.** DCR restores the corresponding purchase information on a fresh load.
+- **Earlier state still visible.** A delayed save may still arrive. Wait at least five minutes from the attempted save and reload the live turn again. Leaving the dialog open does not start a new check. For older receipts without a timestamp, the wait starts when DCR first sees the earlier state.
+- **Earlier state verified after the wait.** DCR provisionally restores the previous receipts and retains the alternative purchase details. Five minutes is a precaution. Server processing may take longer. A later fresh load can recover a uniquely matching delayed purchase. A newer confirmed fighter change on the same relay takes precedence over the archived alternative.
+- **Still unresolved.** While a purchase remains unresolved, DCR protects fighter orders on **every relay at that base**. Other bases remain independent. Check the original order in the standard transfer dialog. Use **Cancel other resources** if needed. Avoid deleting the pending record while a refund may still be due.
 
-DCR uses the browser’s Web Locks API to coordinate live fighter purchases, refunds, recovery and receipt deletion for the same game, player, turn and base. These locks cover DCR tabs in the same browser profile on the same site. Other devices, browser profiles and manual edits in the game client remain independent. Without Web Locks, live purchases, receipt changes and manual cleanup are unavailable. Ordinary cargo transfers and local simulations remain available.
+If another tab is saving, wait for it to finish and reload the turn. Use a single tab for editing whenever possible.
+
+DCR uses the browser’s Web Locks API to coordinate live fighter purchases, refunds, recovery and receipt deletion for the same game, player, turn and base. These locks cover DCR tabs in the same browser profile on the same site. Other devices, browser profiles and manual edits in the game client remain independent. Without Web Locks, live purchases, receipt changes and manual cleanup are unavailable. Use **Cancel other resources** to leave fighters with a purchase receipt in place and return the other eligible items. Ordinary cargo transfers and local simulations remain available.
 
 ### Remove old receipts
 
 DCR automatically removes earlier turns’ receipts when you load a later live turn for the same game and player. Records from games you never reopen can remain in this browser.
 
 1. Open **DirectCargoRelay → Manage fighter receipts** in the dashboard settings.
-2. Check the game, player, turn, planet and base. Select the relay receipts you want to remove. A pending save or unreadable record is listed as one item for the entire base in that turn.
+2. Check the game, player, turn, planet and base. Select the relay receipts you want to remove. A pending save shows the affected relays and purchase counts before and after the attempted change. A pending or unreadable record is one item covering the entire base in that turn. Removing it also removes the other relays’ receipts at that base. A relay’s alternative and archived purchase details are included with its receipt.
 3. Click **Review selection**. Check the list again, then choose **Go back** or **Delete permanently**. DCR skips busy or changed records.
 
 **Deletion is permanent.** It leaves game orders, resources and settings unchanged. Deleting a receipt can prevent a refund. Keep any records you may still need for cancellation.
 
 ## Privacy and credits
 
-DCR stores your icon color and transfer preferences in this browser across games. Enabling automatic fighter purchases requires local storage to reverse live purchases. Records identify the game, player, turn, planet, base, relay and target and track the order quantity, DCR purchase count and base construction count. Fully reversed purchases no longer need a receipt. Simulated purchases stay in memory. DCR makes no independent network requests, loads no external scripts and includes no tracking.
+DCR stores your icon color and transfer preferences in this browser across games. Enabling automatic fighter purchases requires local storage to reverse live purchases. Records identify the game, player, turn, planet, base, relay and target and track the order quantity, DCR purchase count and base construction count. Interrupted saves may also store a timestamp, the two possible states and alternative or archived purchase details until cleanup. Simulated purchases stay in memory. DCR makes no independent network requests, loads no external scripts and includes no tracking.
 
 Developed by Darian_Sturmfels with AI-assisted programming using ChatGPT.
 

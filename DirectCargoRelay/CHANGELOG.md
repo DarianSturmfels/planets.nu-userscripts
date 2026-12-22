@@ -6,7 +6,7 @@
 - Add separate MegaCredit, torpedo and fighter settings, all off by default. Preserve disabled items and their destination.
 - Enforce the 10,000 MC limit. Use matching starbase torpedo stock only. Warn about unknown launcher types and non-Federation Quantum Torpedoes.
 - Protect an optional fighter reserve. Purchase only the shortfall on request. Share MC and mineral limits with cargo and never sell supplies automatically.
-- Store receipts for DCR fighter purchases locally. Return stock and refund verified purchases on cancellation. Refuse an incomplete return without changing the order.
+- Store receipts for DCR fighter purchases locally. Return stock and refund verified purchases on cancellation. Use **Cancel other resources** to preserve protected items and their original target.
 - Extend the offline examples, automated checks and guide for live orders and simulations.
 - Preserve drafts during brief client data outages. Pause Apply and cancellation until the original data is verified. Discard drafts on a change of view.
 - Identify missing client functions separately from game restrictions for optional resources.
@@ -16,6 +16,10 @@
 - Allow cargo transfers and withdrawals when a base is already over its fighter limit. Add an overfull mining station to the offline demo.
 - Add **Manage fighter receipts** to Settings with individual selection, review and explicit deletion. Skip changed or busy records.
 - Reduce startup polling from twice per second to once every five seconds after 30 seconds.
+- Mark fighter transfers and automatic purchases as **BETA** in Settings and explain the risks of unconfirmed saves.
+- Require a fresh load after five minutes before provisionally accepting an earlier state. Keep alternative purchase details for late responses and retry recovery after autosaves.
+- Protect all relay fighter orders at an affected base during unresolved saves. Check target changes before enabling Apply.
+- Show affected relays and purchase counts before deleting a pending record. Demonstrate partial cancellation in the offline demo.
 
 ## 0.1.19
 

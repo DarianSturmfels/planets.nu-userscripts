@@ -22,18 +22,18 @@ function lockManager() {
 }
 
 // Replace only the bootstrap in memory. The production script exposes no test API.
-function setup({known = false, local = false, items=new Map(), locks=lockManager()} = {}) {
+function setup({known = false, local = false, items=new Map(), locks=lockManager(), clock={now:1000000}} = {}) {
   // Drive the timeout deterministically without waiting or making a request.
   let timer;
   const storage = {
     get length(){return items.size},key:i=>Array.from(items.keys())[i],
     getItem:k=>items.get(k)??null,setItem:(k,v)=>items.set(k,v),removeItem:k=>items.delete(k)
   };
-  const box = {localStorage:storage,navigator:{locks},document:{body:null},
+  const box = {Date:{now:()=>clock.now},localStorage:storage,navigator:{locks},document:{body:null},
     setTimeout(fn, ms) { timer = {fn, ms}; return 1; },
     clearTimeout() { timer = null; }
   };
-  const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer, options, maxAmount, allocation, available, pruneOrders, draftStatus, recoverOrders, lockedSave, receiptList, deleteReceipts, boot};';
+  const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer, options, maxAmount, allocation, available, pruneOrders, draftStatus, recoverOrders, lockedSave, receiptList, deleteReceipts, cancellation, boot};';
   const instrumented = script.replace(/^\s*boot\(\);(?=\s*\}\)\(\);)/m, '\n' + hook);
   assert.notEqual(instrumented, script);
   vm.runInNewContext(fixture + '\nglobalThis.state = example();\n' + instrumented, box);
@@ -55,7 +55,7 @@ function setup({known = false, local = false, items=new Map(), locks=lockManager
     return draft;
   }
   const apply = (d, accept = false) => api.commit(d, false, accept, () => {});
-  return {...box.state, order, apply, ...api,items,storage,timer: () => timer};
+  return {...box.state, order, apply, ...api,items,storage,clock,timer: () => timer};
 }
 
 test('release files share a single version, code and public description', () => {
@@ -69,6 +69,10 @@ test('release files share a single version, code and public description', () => 
   assert.equal(shared[1].trim(), read('greasyfork.md').trim());
   assert.match(shared[1], /always responsible for confirming/);
   assert.match(shared[1], /Manage fighter receipts/);
+  assert.match(shared[1], /Enable fighter transfers · BETA/);
+  assert.match(shared[1], /Cancel other resources/);
+  assert.match(shared[1], /five minutes/);
+  assert.match(demo,/Fighters · unresolved purchase/);
   assert.match(shared[1], /Delete permanently/);
   assert.match(shared[1], /Web Locks/);
   assert.match(shared[1], /Design philosophy and intended use/);
@@ -564,14 +568,15 @@ test('empty base, no supply sale, shared minerals and MC, no silent reduction',(
   send({fighters:50,tritanium:150,megacredits:2000});
   assert.deepEqual([p.supplies,p.megacredits,p.tritanium],[200,3000,0]);
 });
-test('cancel refuses the entire mixed order if the starbase has been refilled',()=>{
+test('cancel returns just the cargo if the starbase has been refilled',()=>{
   const {options,sb,send,cancel,p,s,g,items}=advanced();
   options.purchase=true;
   send({fighters:90,duranium:100});
   sb.fighters+=10;
-  assert.throws(cancel,/Free 10/);
+  cancel();
   assert.deepEqual([s.transferduranium,s.transferammo,p.duranium,p.megacredits,sb.builtfighters,g.calls,items.size],
-    [100,90,1700,12000,30,1,1]);
+    [0,90,1800,12000,30,2,1]);
+  assert.throws(cancel,/Free 10/);
   sb.fighters-=10;
   cancel();
   assert.equal(p.megacredits,15000);
@@ -754,7 +759,7 @@ test('target overflow confirmation includes fighter cargo, no checkbox for relay
 });
 
 for (const saved of [true,false]) test('unconfirmed fighter reduction recovers after reload, server saved='+saved,async()=>{
-  const {s,sb,p,g,rst,send,cancel,items,options,timer,recoverOrders}=advanced();
+  const {s,sb,p,g,rst,send,cancel,items,options,timer,recoverOrders,clock}=advanced();
   options.purchase=true;
   send({fighters:100});
   const originals=[s,sb,p].map(o=>({...o}));
@@ -767,10 +772,12 @@ for (const saved of [true,false]) test('unconfirmed fighter reduction recovers a
   const fresh={...rst};
   g.currentTurn=()=>({rst:fresh});
   g.save=normalSave;
+  if (!saved) clock.now+=300000;
   await recoverOrders(g);
   assert.equal(JSON.parse([...items.values()][0]).pending,undefined);
   cancel();
-  assert.deepEqual([p.megacredits,sb.builtfighters,sb.fighters,items.size],[15000,0,60,0]);
+  assert.deepEqual([p.megacredits,sb.builtfighters,sb.fighters,items.size],[15000,0,60,saved?0:1]);
+  if (!saved) assert.ok(JSON.parse([...items.values()][0]).alternatives[0].superseded);
 });
 test('a later manual ammo edit cannot create a refund',()=>{
   const {s,sb,p,send,cancel,options}=advanced();
@@ -813,12 +820,12 @@ test('switching fighter recipients rebinds the receipt and leaves resources unch
   cancel();
   assert.equal(p.megacredits,15000);
 });
-test('no partial cancel when ammunition cannot return to an owned base',()=>{
+test('cancel returns cargo and protects torpedoes without an owned base',()=>{
   const {s,t,rst,cancel,p}=advanced('torpedoes');
   rst.starbases=[];
   Object.assign(s,{transfertargettype:2,transfertargetid:t.id,transferammo:50,transferduranium:30});
-  assert.throws(cancel,/Cannot return ammunition/);
-  assert.deepEqual([s.transferammo,s.transferduranium,p.duranium],[50,30,1800]);
+  cancel();
+  assert.deepEqual([s.transferammo,s.transferduranium,p.duranium,s.transfertargetid],[50,0,1830,t.id]);
 });
 test('a local simulation must never mutate starbase or stock shared with Now',()=>{
   const {rst,g,edit}=advanced('torpedoes',true);
@@ -927,6 +934,7 @@ for (const saved of [true,false]) test('durable receipt survives stock changes a
   x.g.save=()=>({willCallback:'once'});
   x.send({fighters:10});
   const y=newTab(shared,saved?x:previous);
+  if (!saved) y.clock.now+=300000;
   await y.recoverOrders(y.g);
   const purchased=saved?10:20;
   assert.equal(y.snap().bought,purchased);
@@ -934,7 +942,7 @@ for (const saved of [true,false]) test('durable receipt survives stock changes a
   assert.equal(y.snap().bought,purchased);
   assert.ok(y.snap().canBuy);
   y.cancel();
-  assert.deepEqual([y.sb.fighters,y.sb.builtfighters,y.p.megacredits,y.items.size],[21,0,15000,0]);
+  assert.deepEqual([y.sb.fighters,y.sb.builtfighters,y.p.megacredits,y.items.size],[21,0,15000,saved?0:1]);
 });
 
 test('second tab cannot resolve, overwrite or delete an in-flight receipt',async()=>{
@@ -993,7 +1001,7 @@ test('ambiguous and unconfirmed saves remain pending, normal cargo stays availab
   assert.deepEqual([...b.items],staged);
 });
 
-test('a fresh before-state with no previous order clears the staged receipt',async()=>{
+test('an early before-state keeps both possibilities during and after autosave',async()=>{
   const shared={items:new Map()},a=newTab(shared);
   a.g.save=()=>({willCallback:'once'});
   a.send({fighters:70});
@@ -1003,7 +1011,8 @@ test('a fresh before-state with no previous order clears the staged receipt',asy
   assert.equal(b.items.size,1);
   b.g.saveInProgress=0;
   await b.recoverOrders(b.g);
-  assert.equal(b.items.size,0);
+  assert.ok(b.snap().records.pending);
+  assert.equal(b.items.size,1);
 });
 
 test('unsupported locking blocks purchases, preserving normal cargo and stock transfers',()=>{
@@ -1022,6 +1031,8 @@ for (const local of [false,true]) test('overfull mining station permits cargo an
   assert.equal(p.duranium,1799);
   send({fighters:1});
   assert.equal(sb.fighters,21);
+  cancel();
+  assert.equal(s.transferduranium,0);
   assert.throws(cancel,/Free 2/);
   assert.deepEqual([sb.fighters,s.transferammo],[21,1]);
   send({fighters:2});
@@ -1079,4 +1090,202 @@ test('slow down the startup poll after 30 seconds',()=>{
   assert.equal(x.timer().ms,5000);
   x.timer().fn();
   assert.equal(x.timer().ms,5000);
+});
+
+const sharedTabs=()=>({items:new Map(),locks:lockManager(),clock:{now:1000000}});
+const delaySave=x=>{x.g.save=()=>({willCallback:'once'});};
+
+test('five minutes AND a fresh load are required, late purchase remains refundable',async()=>{
+  const shared=sharedTabs(), a=newTab(shared);
+  a.options.reserve='maximum';
+  a.sb.fighters=20;
+  const before=newTab({},a);
+  let late;
+  a.g.save=ok=>{late=ok;return {willCallback:'once'};};
+  const d=a.edit({fighters:10});
+  const saving=a.lockedSave(d.a.records.key,done=>a.commit(d,false,false,done));
+  a.timer().fn();
+  await saving;
+  shared.clock.now+=299999;
+  const early=newTab(shared,before);
+  await early.recoverOrders(early.g);
+  assert.ok(early.snap().records.pending);
+  shared.clock.now++;
+  await early.recoverOrders(early.g);
+  assert.ok(early.snap().records.pending);
+  const old=newTab(shared,before);
+  await old.recoverOrders(old.g);
+  assert.ok(old.snap().canBuy);
+  assert.equal(old.snap().bought,0);
+  assert.match(old.receiptList()[0].rows[0].label,/Alternative.*10 purchased/);
+  old.send({duranium:1});
+  assert.equal(old.snap().records.alternatives.length,1);
+  late();
+  const actual=newTab(shared,a);
+  await actual.recoverOrders(actual.g);
+  assert.equal(actual.snap().bought,10);
+  actual.cancel();
+  assert.deepEqual([actual.p.megacredits,actual.p.tritanium,actual.p.molybdenum,actual.sb.fighters,
+    actual.sb.builtfighters,actual.items.size],[15000,450,670,20,0,0]);
+});
+
+test('a stale prior receipt cannot block provisional recovery or trigger a refund',async()=>{
+  const shared=sharedTabs(), a=newTab(shared);
+  a.send({fighters:70});
+  Object.assign(a.s,{transferammo:0,transfertargetid:0,transfertargettype:0,ammo:82});
+  const prior=newTab({},a);
+  delaySave(a);
+  a.send({fighters:5});
+  shared.clock.now+=300000;
+  const b=newTab(shared,prior);
+  await b.recoverOrders(b.g);
+  assert.equal(b.snap().records.pending,false);
+  assert.equal(b.snap().bought,0);
+  assert.ok(b.snap().canBuy);
+  assert.equal(b.snap().records.alternatives[0].order.purchased,5);
+  assert.equal(b.p.megacredits,14000);
+});
+
+test('a later confirmed order supersedes the older alternative on the same relay',async()=>{
+  const shared=sharedTabs(), a=newTab(shared);
+  delaySave(a);a.send({fighters:70});
+  shared.clock.now+=300000;
+  const b=newTab(shared);await b.recoverOrders(b.g);
+  b.send({fighters:80});
+  assert.equal(b.snap().bought,20);
+  assert.equal(b.snap().records.alternatives[0].superseded,true);
+  const stale=newTab(shared,a);
+  await stale.recoverOrders(stale.g);
+  assert.equal(stale.snap().bought,0);
+  assert.equal(b.snap().bought,20);
+});
+
+test('a legacy pending receipt starts a five-minute wait on first observation',async()=>{
+  const shared=sharedTabs(),a=newTab(shared);delaySave(a);a.send({fighters:70});
+  const [[key,raw]]=shared.items;
+  const legacy=JSON.parse(raw);
+  delete legacy.at;delete legacy.afterType;
+  shared.items.set(key,JSON.stringify(legacy));
+  const b=newTab(shared);await b.recoverOrders(b.g);
+  assert.ok(b.snap().records.pending);
+  assert.equal(JSON.parse(shared.items.get(key)).at,shared.clock.now);
+  shared.clock.now+=300000;
+  const c=newTab(shared);await c.recoverOrders(c.g);
+  assert.equal(c.snap().records.alternatives.length,1);
+});
+
+test('opening a dialog during autosave does not consume recovery',async()=>{
+  const shared=sharedTabs(),a=newTab(shared);
+  delaySave(a);a.send({fighters:70});
+  const b=newTab(shared,a);b.g.saveInProgress=1;
+  await b.recoverOrders(b.g);
+  assert.ok(b.snap().records.pending);
+  b.g.saveInProgress=0;
+  await b.recoverOrders(b.g);
+  assert.equal(b.snap().bought,10);
+  b.cancel();assert.equal(b.p.megacredits,15000);
+});
+
+test('unresolved fighter order blocks redirect in preview and allows a partial cancellation',async()=>{
+  const shared=sharedTabs(),a=newTab(shared);a.options.megacredits=true;
+  delaySave(a);a.send({fighters:70,duranium:100,neutronium:20,megacredits:500});
+  const b=newTab(shared,a);b.options.megacredits=true;b.sb.fighters++;
+  await b.recoverOrders(b.g);
+  const original=[...shared.items];
+  const other={...b.t,id:91};b.rst.ships.push(other);
+  const d=b.edit({fighters:70},other);
+  assert.match(b.inspect(d).error,/unresolved/);
+  assert.throws(()=>b.commit(d,true,false,()=>{}),/unresolved/);
+  assert.equal(b.cancellation(b.snap()).label,'Cancel other resources');
+  b.cancel();
+  assert.deepEqual([b.s.transferammo,b.s.transfertargetid,b.s.transfertargettype,b.s.transferduranium,
+    b.s.transferneutronium,b.s.transfermegacredits,b.p.megacredits,b.p.neutronium,b.p.duranium],
+    [70,88,2,0,0,0,14000,980,1800]);
+  assert.deepEqual([...shared.items],original);
+  assert.throws(b.cancel,/unresolved/);
+});
+
+test('all relays on the affected base keep fighters and appear in the cleanup review',async()=>{
+  const x=twoRelays();
+  delaySave(x);
+  x.send({fighters:25},x.receiver);
+  x.timer().fn();
+  const shared={items:x.items};
+  const y=newTab(shared,x);y.rst.ships.push({...x.other},{...x.receiver});
+  y.sb.fighters++;
+  await y.recoverOrders(y.g);
+  const list=y.receiptList();
+  assert.equal(list[0].rows.length,1);
+  assert.match(list[0].rows[0].label,/Relay #31 .*10 purchased/);
+  assert.match(list[0].rows[0].label,/Relay #55 .*25 purchased/);
+  assert.throws(()=>y.send({fighters:69}),/unresolved/);
+  assert.throws(y.cancel,/unresolved/);
+  y.send({duranium:15});y.cancel();
+  assert.deepEqual([y.s.transferammo,y.rst.ships.find(o=>o.id===55).transferammo,y.p.duranium],[70,25,1800]);
+  const distinct=newTab(shared);
+  distinct.sb.id=10;
+  assert.ok(distinct.snap().canBuy);
+});
+
+test('no Web Locks preserves purchased fighters while allowing other resources to return',()=>{
+  const shared=sharedTabs(), a=newTab(shared);
+  a.send({fighters:70,duranium:12});
+  const b=newTab({...shared,locks:null},a), receipt=[...b.items];
+  assert.match(b.cancellation(b.snap()).reason,/Web Locks/);
+  b.cancel();
+  assert.deepEqual([b.s.transferammo,b.s.transfertargetid,b.p.duranium,b.p.megacredits],[70,88,1800,14000]);
+  assert.deepEqual([...b.items],receipt);
+  assert.throws(b.cancel,/Web Locks/);
+});
+
+test('partial cancellation of an order with missing torpedo stock preserves its target and rolls back on refusal',()=>{
+  const x=advanced('torpedoes');x.options.megacredits=true;
+  x.send({torpedoes:35,duranium:100,megacredits:500,neutronium:20});
+  x.rst.stock=[];
+  const raw=JSON.stringify(x.rst),save=x.g.save;
+  x.g.save=()=>({wontSave:'readOnly'});
+  assert.throws(x.cancel,/declined/);
+  assert.equal(JSON.stringify(x.rst),raw);
+  x.g.save=save;x.cancel();
+  assert.deepEqual([x.s.transferammo,x.s.transfertargetid,x.p.duranium,x.p.megacredits,x.p.neutronium],[35,88,1800,15000,980]);
+});
+
+for(const amount of [80,0]) test('late reduction or cancellation replaces the provisional receipt, quantity '+amount,async()=>{
+  const shared=sharedTabs(), a=newTab(shared);
+  a.send({fighters:100});
+  const prior=newTab({},a);
+  delaySave(a);
+  if (amount) a.send({fighters:amount});
+  else a.cancel();
+  shared.clock.now+=300000;
+  const old=newTab(shared,prior);
+  await old.recoverOrders(old.g);
+  assert.equal(old.snap().bought,40);
+  assert.equal(old.snap().records.alternatives.length,1);
+  const fresh=newTab(shared,a);
+  await fresh.recoverOrders(fresh.g);
+  assert.equal(fresh.snap().bought,amount?20:0);
+  assert.equal(fresh.snap().records.alternatives.length,0);
+  if (amount) fresh.cancel();
+  assert.deepEqual([fresh.p.megacredits,fresh.sb.fighters,fresh.sb.builtfighters,fresh.items.size],[15000,60,0,0]);
+});
+
+test('provisional alternative for one relay survives another relay purchase and selective deletion',async()=>{
+  const shared=sharedTabs(),a=newTab(shared);
+  delaySave(a);a.send({fighters:70});
+  shared.clock.now+=300000;
+  const b=newTab(shared);
+  await b.recoverOrders(b.g);
+  const other={...b.s,id:55},receiver={...b.t,id:91};
+  b.rst.ships.push(other,receiver);b.g.shipScreen.ship=other;
+  b.send({fighters:80},receiver);
+  assert.equal(b.snap().records.alternatives[0].order.purchased,10);
+  const [group]=b.receiptList();
+  assert.equal(group.rows.length,2);
+  assert.match(group.rows.find(r=>r.id==='31').label,/Alternative/);
+  await b.deleteReceipts([{...group,rows:group.rows.filter(r=>r.id==='31')}]);
+  assert.equal(b.snap().records.alternatives.length,0);
+  assert.equal(b.snap().bought,20);
+  b.cancel();
+  assert.equal(shared.items.size,0);
 });
