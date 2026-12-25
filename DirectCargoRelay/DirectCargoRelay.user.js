@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      1.0.0-rc.2
+// @version      1.0.0
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -1147,7 +1147,7 @@
     root.append(prefs);
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.0.0-rc.2');
+    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.0.0');
     const choices = $('#choices');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');

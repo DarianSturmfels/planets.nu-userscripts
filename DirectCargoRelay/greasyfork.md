@@ -2,6 +2,8 @@
 
 Darian’s Direct Cargo Relay lets you send resources from your planet to another player’s ship at the same location. One of your ships acts as the relay. You can enter the full amount at once, even when it exceeds the relay’s cargo capacity.
 
+**Version 1.0.0 is the first stable release.** Fighter transfers and automatic fighter purchases remain optional **BETA** features, disabled by default.
+
 ## Design philosophy and intended use
 
 DCR is designed for moving large amounts of cargo from a planet through a small relay to another player’s much larger ship. **Exceeding the relay’s cargo capacity is an intended use of DCR.**
