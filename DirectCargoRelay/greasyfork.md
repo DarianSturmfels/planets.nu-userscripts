@@ -54,7 +54,7 @@ The client may keep local edits in its turn cache. Reload the game to start over
 
 In both **Modern** and **Classic**, select **DCR Settings** directly below **Game Settings** in the left dashboard menu. If the sidebar is hidden, look for the shortcut at the start of the overview.
 
-In **Icon color**, choose Lime (default), Cyan or Planets.nu gray. The transfer button and **DCR Settings** share the same up arrow and globe. Changing the color immediately updates both icons and the dashboard label in Classic and Modern. Your choice applies to all games in this browser. The installed script version appears at the bottom left of the dialog, next to **Done**.
+The Modern dashboard shows the transfer button’s up arrow and globe beside **DCR Settings**. Classic shows only **DCR Settings »**. Under **Icon color**, Lime (default) and Cyan update the transfer button and dashboard entry together. **Planets.nu gray** uses the dashboard’s own text and icon colors in the menu and the Unload button’s color on the ship. Your choice applies to all games in this browser. The installed script version appears at the bottom left of the dialog, next to **Done**.
 
 **Additional transfer options** are off by default. Unavailable rows show the reason. Disabled options hide the corresponding rows. Enabling these options increases the complexity of orders and cancellations. Always check free cargo and fuel space, the available MegaCredit balance, matching torpedo types and other planned transfers with the recipient.
 

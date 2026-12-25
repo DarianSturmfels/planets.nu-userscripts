@@ -58,6 +58,14 @@ function setup({known = false, local = false, items=new Map(), locks=lockManager
   return {...box.state, order, apply, ...api,items,storage,clock,timer: () => timer};
 }
 
+test('only the Modern dashboard shows the ship icon and native colors follow the menu', () => {
+  assert.match(script,/#dcr-settings \.dcr-mark \{display:none\}/);
+  assert.match(script,/\.dashboard-modern #dcr-settings \.dcr-mark \{\s*display:inline-flex/);
+  assert.match(script,/entry\.toggleAttribute\('data-dcr-native',selected==='native'\)/);
+  assert.match(script,/#dcr-settings\.dashboard-link:not\(\[data-dcr-native\]\)/);
+  assert.match(script,/#dcr-settings:not\(\[data-dcr-native\]\) \.dcr-mark > i \{color:inherit\}/);
+});
+
 test('both DCR buttons share the up arrow, globe and color preference', () => {
   assert.match(script,/const relayIcon = [^;]*fa-long-arrow-alt-up[^;]*fa-globe-americas/);
   assert.match(script,/start\.innerHTML = relayIcon/);

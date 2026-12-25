@@ -2,8 +2,8 @@
 
 ## 1.0.0-rc.2
 
-- Use the native upward arrow and globe for the ship’s transfer button and **DCR Settings**. Fit the pair into the Classic sidebar and the Modern icon column.
-- Apply the existing **Icon color** preference immediately to both icons and the dashboard label, including the Classic chevron.
+- Use the native upward arrow and globe on the ship’s transfer button and in the Modern dashboard. Keep **DCR Settings »** text-only in Classic with the standard menu font.
+- Apply Lime and Cyan to both entry points. **Planets.nu gray** follows the native text and icon colors of each menu and the Unload color on the ship.
 
 ## 1.0.0-rc.1
 

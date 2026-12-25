@@ -1172,6 +1172,8 @@
     }
     function paintIcon() {
       const color = palette.get(selected)[1];
+      // The dashboard has separate native text and icon colors, unlike Unload.
+      entry.toggleAttribute('data-dcr-native',selected==='native');
       for (const button of [start,entry]) {
         if (button.style.getPropertyValue('--dcr-color') !== color)
           button.style.setProperty('--dcr-color',color);
@@ -1348,24 +1350,21 @@
         display:inline;float:none;width:auto;height:auto;margin:0;text-transform:none;font:inherit;
       }
       #dcr-settings.dcr-compact .dashboard-link-arrow {display:none}
-      #DashboardMenu #dcr-settings.dashboard-link, #dcr-settings.dcr-compact {
+      #DashboardMenu #dcr-settings.dashboard-link:not([data-dcr-native]),
+      #dcr-settings.dcr-compact:not([data-dcr-native]) {
         color:var(--dcr-color);
       }
+      #dcr-settings.dcr-compact[data-dcr-native] {color:inherit}
+      #dcr-settings .dcr-mark {display:none}
       /* Keep the native 20px icon column in Modern, including its icon-only layout. */
-      #dcr-settings .dcr-mark {
+      .dashboard-modern #dcr-settings .dcr-mark {
         display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;
         width:20px;flex:0 0 20px;font-size:12px;line-height:1;pointer-events:none;
       }
-      #DashboardMenu #dcr-settings .dcr-mark > i, #dcr-settings.dcr-compact .dcr-mark > i {
-        display:inline-block;flex:none;color:inherit;font-size:inherit;line-height:1;
+      #DashboardMenu #dcr-settings .dcr-mark > i {
+        display:inline-block;flex:none;font-size:inherit;line-height:1;
       }
-      /* Classic has just 110px for the icon, label and trailing arrow. */
-      #DashboardMenu:not(.dashboard-modern *) #dcr-settings.dashboard-link {
-        font-size:13px;letter-spacing:-.02em;
-      }
-      #DashboardMenu:not(.dashboard-modern *) #dcr-settings .dcr-mark {
-        width:16px;flex-basis:16px;font-size:10px;letter-spacing:normal;margin-right:3px;
-      }
+      #DashboardMenu #dcr-settings:not([data-dcr-native]) .dcr-mark > i {color:inherit}
       #dcr-settings:focus-visible {outline:2px solid #83e9ec;outline-offset:-2px}
       #dcr-transfer-button {
         appearance:none;box-sizing:border-box;float:right;display:inline-flex;
