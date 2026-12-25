@@ -1,5 +1,17 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 1.0.0
+
+First stable release of Darian’s Direct Cargo Relay. This release combines both release candidates. The transfer and save logic is unchanged from RC2.
+
+- Show cargo, fuel, MegaCredit and torpedo notices only when the corresponding resources are in the order. Lock reasons and save errors remain visible.
+- Include the relay’s separate 10,000 MC limit in return estimates. Explain possible losses for all resources. The hard MC limit and risk confirmation rules are unchanged.
+- Use **DCR Settings** below **Game Settings**. Classic keeps the text and chevron together. Modern shows the same up arrow and globe as the ship’s transfer button.
+- Share Lime and Cyan across both entry points. **Planets.nu gray** follows the native menu colors and the ship’s Unload icon.
+- Explain how to edit orders in the standard client and why to open a game in only one session at a time.
+- Keep fighter transfers and automatic purchases optional, disabled by default and marked **BETA**. Keep purchase receipts in the browser for refunds.
+- Update the offline demo and expand coverage of warnings, capacity limits, dashboard styling and save failures.
+
 ## 0.1.20
 
 - Give each relay an exclusive target. An order from any other own ship now blocks that target. Continue editing the same relay’s manual orders for enabled resources.

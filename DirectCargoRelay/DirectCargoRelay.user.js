@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      0.1.20
+// @version      1.0.0
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -38,7 +38,7 @@
 // Usage (current web client at https://planets.nu/)
 // Select your ship at your own planet with an eligible foreign ship present.
 // Click the globe with the up arrow next to Unload. Choose the target and amounts.
-// In either dashboard layout, use DirectCargoRelay below Game Settings.
+// In either dashboard layout, use DCR Settings below Game Settings.
 // Apply saves live orders. Apply locally changes only the displayed historical,
 // predicted or finished turn. Advance a prediction to let the client process it.
 // Cancel returns enabled resources to the planet or starbase, refunding
@@ -565,7 +565,8 @@
       ? Math.max(0,hull.cargo - sum(ship,hold)) : null;
     const fuelRoom = count(hull?.fueltank) && count(ship.neutronium)
       ? Math.max(0,hull.fueltank - ship.neutronium) : null;
-    return {room,fuelRoom};
+    const mcRoom = count(ship.megacredits) ? Math.max(0,10000-ship.megacredits) : null;
+    return {room,fuelRoom,mcRoom};
   }
 
   function conflicts(a,t) {
@@ -669,7 +670,9 @@
     const over = (load>0 && load>cap.room) || (qty[fuel]>0 && qty[fuel]>cap.fuelRoom);
     const cargoGap = returnShortfall(load,cap.relay.room);
     const fuelGap = returnShortfall(qty[fuel],cap.relay.fuelRoom);
-    const atRisk = cargoGap!==0 || fuelGap!==0;
+    // Include protected MC already scheduled on this relay, even if the row is hidden.
+    const mcGap = returnShortfall(qty.megacredits + a.money,cap.relay.mcRoom);
+    const atRisk = cargoGap!==0 || fuelGap!==0 || mcGap!==0;
     let error = '';
     const protection=fighterProtection(a);
     if (protection && changesFighters(a,qty,replace)) error=protection;
@@ -683,7 +686,32 @@
     else if (a.keys.some(k=>qty[k]>available(a,qty,k))) error = 'Insufficient stock. Include the cost of fighter purchases.';
     else if (replace && !total) error = 'Enter quantities for the new target ship.';
     else if (!replace && a.keys.every(k=>qty[k]===a.before[k])) error = 'No changes yet.';
-    return {load,total,over,cargoGap,fuelGap,atRisk,confirmRisk:over,error:error || withdrawalError(a,qty,replace)};
+    return {load,total,over,cargoGap,fuelGap,mcGap,atRisk,confirmRisk:over,error:error || withdrawalError(a,qty,replace)};
+  }
+
+  // Only warn about resources in the current order. Blocking errors and
+  // receipt recovery messages remain visible even with an empty draft.
+  function transferNotices(d,check) {
+    const {a,qty,cap}=d;
+    const info=[], notes=[], spaces=[];
+    if (check.load>0) spaces.push('cargo hold');
+    if (qty[fuel]>0) spaces.push('fuel tank');
+    if (spaces.length) {
+      const where=spaces.join(' and ');
+      info.push(cap.known ? 'Check free space in the '+where+' with the recipient. The load may change.'
+        : 'Limits assume an empty '+where+'. Check free space with the recipient.');
+    }
+    if (qty.megacredits+a.money>0 && !cap.mcKnown)
+      notes.push('Target MC balance unknown. Check the available balance with the recipient.');
+    if (qty.torpedoes>0 && !cap.blocked.torpedoes) {
+      if (!cap.torpKnown) notes.push('Unknown target torpedo type. Verify '+a.names.torpedoes+
+        ' with the recipient. Incompatible ammunition may return and overload the relay.');
+      if (a.s.torpedoid===11 && a.g.player.raceid!==1)
+        notes.push('Quantum Torpedoes: only the Federation can build them at a starbase. Use existing stock. The host may reject unauthorized purchases.');
+    }
+    if (a.keys.includes(fuel) && !a.s.neutronium && !qty[fuel] && check.total)
+      info.push('Warning! The relay ship needs fuel to transfer cargo.');
+    return {info,notes};
   }
 
   // Cancellation uses the original saved order even after the player changes
@@ -1048,9 +1076,10 @@
     start.setAttribute('aria-label',start.title);
     start.setAttribute('aria-haspopup','dialog');
     start.hidden = true;
-    // Use the very same Font Awesome glyphs as the client's unload action.
-    // Rotate only the arrow so even older icon sets match the native symbol.
-    start.innerHTML = '<i aria-hidden="true" class="fas fa-long-arrow-alt-down"></i><i aria-hidden="true" class="fas fa-globe-americas"></i>';
+    // Both entry points use the same pair of native Font Awesome glyphs.
+    const relayIcon = '<i aria-hidden="true" class="fas fa-long-arrow-alt-up"></i>' +
+      '<i aria-hidden="true" class="fas fa-globe-americas"></i>';
+    start.innerHTML = relayIcon;
     // Keep the existing browser-wide icon choice across upgrades.
     const colorKey = ID + '.iconColor';
     const palette = new Map([
@@ -1118,7 +1147,7 @@
     root.append(prefs);
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '0.1.20');
+    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.0.0');
     const choices = $('#choices');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');
@@ -1143,8 +1172,12 @@
     }
     function paintIcon() {
       const color = palette.get(selected)[1];
-      if (start.style.getPropertyValue('--dcr-color') !== color)
-        start.style.setProperty('--dcr-color',color);
+      // The dashboard has separate native text and icon colors, unlike Unload.
+      entry.toggleAttribute('data-dcr-native',selected==='native');
+      for (const button of [start,entry]) {
+        if (button.style.getPropertyValue('--dcr-color') !== color)
+          button.style.setProperty('--dcr-color',color);
+      }
     }
     function reflectPreference() {
       nativeColor(document.getElementById('unallbottom'));
@@ -1270,11 +1303,11 @@
     entry.id = 'dcr-settings';
     entry.type = 'button';
     entry.lang = 'en';
-    entry.title = 'DirectCargoRelay settings';
+    entry.title = 'DCR Settings';
     entry.setAttribute('aria-label',entry.title);
     entry.setAttribute('aria-haspopup','dialog');
-    entry.innerHTML = '<i aria-hidden="true" class="fas fa-cog"></i>' +
-      '<span class="dashboard-link-label">DirectCargoRelay</span>' +
+    entry.innerHTML = '<span class="dcr-mark" aria-hidden="true">'+relayIcon+'</span>' +
+      '<span class="dashboard-link-label">DCR Settings</span>' +
       '<span aria-hidden="true" class="dashboard-link-arrow"> »</span>';
     entry.onclick = openPreferences;
     const menuItem = document.createElement('li');
@@ -1307,15 +1340,31 @@
 
     const styles = document.createElement('style');
     styles.textContent = `
+      #dcr-settings.dashboard-link {white-space:nowrap}
       #dcr-settings.dcr-compact {
         display:flex;align-items:center;gap:7px;align-self:flex-start;clear:both;
-        padding:7px 10px;margin:0 0 10px;background:#18242f;color:white;
+        padding:7px 10px;margin:0 0 10px;background:#18242f;
         border:1px solid #536a7c;border-radius:4px;cursor:pointer;font:14px "Segoe UI",sans-serif;
       }
       #dcr-settings.dcr-compact .dashboard-link-label {
         display:inline;float:none;width:auto;height:auto;margin:0;text-transform:none;font:inherit;
       }
       #dcr-settings.dcr-compact .dashboard-link-arrow {display:none}
+      #DashboardMenu #dcr-settings.dashboard-link:not([data-dcr-native]),
+      #dcr-settings.dcr-compact:not([data-dcr-native]) {
+        color:var(--dcr-color);
+      }
+      #dcr-settings.dcr-compact[data-dcr-native] {color:inherit}
+      #dcr-settings .dcr-mark {display:none}
+      /* Keep the native 20px icon column in Modern, including its icon-only layout. */
+      .dashboard-modern #dcr-settings .dcr-mark {
+        display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;
+        width:20px;flex:0 0 20px;font-size:12px;line-height:1;pointer-events:none;
+      }
+      #DashboardMenu #dcr-settings .dcr-mark > i {
+        display:inline-block;flex:none;font-size:inherit;line-height:1;
+      }
+      #DashboardMenu #dcr-settings:not([data-dcr-native]) .dcr-mark > i {color:inherit}
       #dcr-settings:focus-visible {outline:2px solid #83e9ec;outline-offset:-2px}
       #dcr-transfer-button {
         appearance:none;box-sizing:border-box;float:right;display:inline-flex;
@@ -1326,7 +1375,6 @@
       }
       #dcr-transfer-button[hidden]{display:none!important}
       #dcr-transfer-button > *{pointer-events:none;color:inherit;font-size:inherit;line-height:1}
-      #dcr-transfer-button > :first-child {display:inline-block;transform:rotate(180deg)}
       #dcr-transfer-button:is(:hover,:focus-visible){color:color-mix(in srgb,var(--dcr-color,${palette.get(defaultColor)[1]}) 55%,white);background:#12434d}
       #dcr-transfer-button:focus-visible{outline:1px solid var(--dcr-color,${palette.get(defaultColor)[1]});outline-offset:-2px}
       /* Preserve native right-to-left order. Only visible items take up room.
@@ -1389,34 +1437,29 @@
       wrap.title=max.title=reason || 'Fill up to the available stock and target capacity.';
       max.setAttribute('aria-description',wrap.title);
     }
-    function showPlan(d) {
-      const {a,qty,cap}=d;
-      const lines=[], notes=[];
+    function showPlan(d,check) {
+      const {a,qty}=d;
+      const lines=[];
+      const {info,notes}=transferNotices(d,check);
+      $('#details').hidden=!info.length;
+      $('#details').textContent=info.join(' ');
       if (a.records) {
         const {purchased,delta,stock}=allocation(a,qty);
-        const info=a.records;
+        const receipts=a.records;
         lines.push('Starbase · '+fmt(a.sb.fighters)+' fighters · Reserve '+fmt(a.reserve)+
           ' · After order '+fmt(stock));
         if (count(qty.fighters)) lines.push('From stock '+fmt(qty.fighters-purchased)+
           ' · Purchased '+fmt(purchased)+' · Available to order '+fmt(available(a,qty,'fighters')));
         if (delta) lines.push((delta>0 ? 'Purchase cost' : 'Refund')+' · '+fmt(Math.abs(delta)*100)+
           ' MC · '+fmt(Math.abs(delta)*3)+' KT Tritanium · '+fmt(Math.abs(delta)*2)+' KT Molybdenum');
-        if (info.alternatives.some(o=>!o.superseded))
+        if (receipts.alternatives.some(o=>!o.superseded))
           notes.push('Earlier fighter orders provisionally restored. Alternative purchase data is retained. Verify orders before editing.');
-        if (info.pending) notes.push(receiptHelp);
+        if (receipts.pending) notes.push(receiptHelp);
         else if (!a.local && !supportsLocks()) notes.push(lockWarning);
-        else if (!info.invalid && options.purchase && !a.canBuy)
+        else if (!receipts.invalid && options.purchase && !a.canBuy)
           notes.push('Fighter purchases unavailable. Check storage and the game mode.');
-        if (!fighterProtection(a) && a.before.fighters && !info.entries[a.s.id] && a.sb.builtfighters)
+        if (!fighterProtection(a) && a.before.fighters && !receipts.entries[a.s.id] && a.sb.builtfighters)
           notes.push('No verified purchase receipt for this order. Unverified fighters return to the base without a refund.');
-      }
-      if (a.keys.includes('megacredits') && !cap.mcKnown)
-        notes.push('Target MC balance unknown. Check the available balance with the recipient.');
-      if (a.keys.includes('torpedoes') && !cap.blocked.torpedoes && (qty.torpedoes || a.pool.torpedoes)) {
-        if (!cap.torpKnown) notes.push('Unknown target torpedo type. Verify '+a.names.torpedoes+
-          ' with the recipient. Incompatible ammunition may return and overload the relay.');
-        if (a.s.torpedoid===11 && a.g.player.raceid!==1)
-          notes.push('Quantum Torpedo restriction. Only the Federation can manufacture these at a starbase. Use existing stock, e.g. unloaded from a ship after an MKT build. Unauthorized purchases may be rejected by the host.');
       }
       $('#plan').hidden=!lines.length;
       $('#plan').textContent=lines.join('\n');
@@ -1425,27 +1468,32 @@
     }
     function showRisk(d,check) {
       const {cap,a} = d;
-      const {over,atRisk,confirmRisk,cargoGap,fuelGap} = check;
+      const {over,atRisk,confirmRisk,cargoGap,fuelGap,mcGap} = check;
       const space = n => n === null ? 'unknown' : fmt(n)+' KT';
       $('#relaySpace').textContent = 'Free on relay · Cargo '+space(cap.relay.room) +
-        (a.keys.includes(fuel) ? ' · Fuel '+space(cap.relay.fuelRoom) : '');
+        (a.keys.includes(fuel) ? ' · Fuel '+space(cap.relay.fuelRoom) : '') +
+        (a.keys.includes('megacredits') || a.money ? ' · MC '+(cap.relay.mcRoom===null ? 'unknown' : fmt(cap.relay.mcRoom)) : '');
       $('#warn').hidden = !over && !atRisk;
       $('#confirmRisk').hidden = !confirmRisk;
       if (!confirmRisk) $('#over').checked = false;
-      if (!over && !atRisk) return;
-      $('#riskTitle').textContent = over ? 'Target capacity exceeded' :
-        cap.known ? 'Limited space for returns' : 'Limited space for returns · Target load unknown';
+      if (!over && !atRisk) {
+        $('#riskTitle').textContent=$('#riskText').textContent='';
+        return;
+      }
+      $('#riskTitle').textContent = over ? 'Target capacity exceeded' : 'Limited space for returns';
       const lines = [];
-      if (over) lines.push('This order exceeds the displayed cargo or fuel limit. Excess cargo or fuel may be lost.');
+      if (over) lines.push('This order exceeds the displayed cargo or fuel limit.');
+      lines.push('Anything the target cannot accept returns to the relay. Any excess that does not fit is lost.');
       if (atRisk) {
         const gaps = [];
         if (cargoGap === null) lines.push('Free cargo space on the relay is unknown.');
         else if (cargoGap) gaps.push(fmt(cargoGap)+' KT of cargo');
         if (fuelGap === null) lines.push('Free tank space on the relay is unknown.');
         else if (fuelGap) gaps.push(fmt(fuelGap)+' KT of fuel');
+        if (mcGap === null) lines.push('The relay’s available MC balance is unknown.');
+        else if (mcGap) gaps.push(fmt(mcGap)+' MC');
         if (gaps.length) lines.push('If the entire order comes back, '+gaps.join(' and ')+' will not fit on the relay.');
-        if (cargoGap !== 0) lines.push('You may lose cargo already on board as well as returned cargo.');
-        if (fuelGap !== 0) lines.push('Excess fuel may be lost.');
+        if (cargoGap !== 0) lines.push('Cargo already on board may also be lost.');
       }
       $('#riskText').textContent = lines.join('\n');
     }
@@ -1468,13 +1516,7 @@
       $('#hold').textContent = 'Cargo ' + show(load) + ' / ' + fmt(Math.max(0,cap.room)) + ' KT';
       $('#tank').textContent = a.keys.includes(fuel) ? 'Fuel ' + show(qty[fuel]) + ' / ' + fmt(Math.max(0,cap.fuelRoom)) + ' KT' : '';
       $('#mc').textContent = a.keys.includes('megacredits') ? 'MC '+show(qty.megacredits)+' / '+fmt(cap.mcRoom) : '';
-      showPlan(d);
-      const info = [cap.known
-        ? 'Space is based on visible cargo and fuel. Other players may change the load this turn.'
-        : 'Target load unknown. Limits assume an empty ship.'];
-      info.push('Always check available space with the ship’s owner. Excess cargo may be lost.');
-      if (a.keys.includes(fuel) && !a.s.neutronium && !qty[fuel] && total) info.push('Warning! The relay ship needs fuel to transfer cargo.');
-      $('#details').textContent = info.join(' ');
+      showPlan(d,check);
       $('#prompt').hidden = !replace || a.hasExtras || !!(a.before.fighters && fighterProtection(a));
       showRisk(d,check);
       const message = error || (replace && !$('#replace').checked ? 'Confirm the change of target ship.' :

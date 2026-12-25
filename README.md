@@ -10,7 +10,7 @@ Send cargo, fuel and optional MegaCredits, fighters or torpedoes from your plane
 
 To install, open the Greasy Fork link in a browser with a userscript manager such as Tampermonkey, select **Install this script** and reload Planets.nu.
 
-To try the transfer dialog offline, download [demo.html](./DirectCargoRelay/demo.html) and open it in your browser. Open **DirectCargoRelay** in the sample dashboard to enable optional transfers. Try the fighter purchase, torpedo compatibility and exclusive target scenarios.
+To try the transfer dialog offline, download [demo.html](./DirectCargoRelay/demo.html) and open it in your browser. Open **DCR Settings** in the sample dashboard to enable optional transfers. Try the fighter purchase, torpedo compatibility and exclusive target scenarios.
 
 ## License
 

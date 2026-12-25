@@ -33,7 +33,7 @@ function setup({known = false, local = false, items=new Map(), locks=lockManager
     setTimeout(fn, ms) { timer = {fn, ms}; return 1; },
     clearTimeout() { timer = null; }
   };
-  const hook = 'globalThis.api = {context, snapshot, draft, inspect, commit, cancelTransfer, options, maxAmount, allocation, available, pruneOrders, draftStatus, recoverOrders, lockedSave, receiptList, deleteReceipts, cancellation, boot};';
+  const hook = 'globalThis.api = {context, snapshot, draft, inspect, transferNotices, commit, cancelTransfer, options, maxAmount, allocation, available, pruneOrders, draftStatus, recoverOrders, lockedSave, receiptList, deleteReceipts, cancellation, boot};';
   const instrumented = script.replace(/^\s*boot\(\);(?=\s*\}\)\(\);)/m, '\n' + hook);
   assert.notEqual(instrumented, script);
   vm.runInNewContext(fixture + '\nglobalThis.state = example();\n' + instrumented, box);
@@ -58,8 +58,24 @@ function setup({known = false, local = false, items=new Map(), locks=lockManager
   return {...box.state, order, apply, ...api,items,storage,clock,timer: () => timer};
 }
 
+test('only the Modern dashboard shows the ship icon and native colors follow the menu', () => {
+  assert.match(script,/#dcr-settings \.dcr-mark \{display:none\}/);
+  assert.match(script,/\.dashboard-modern #dcr-settings \.dcr-mark \{\s*display:inline-flex/);
+  assert.match(script,/entry\.toggleAttribute\('data-dcr-native',selected==='native'\)/);
+  assert.match(script,/#dcr-settings\.dashboard-link:not\(\[data-dcr-native\]\)/);
+  assert.match(script,/#dcr-settings:not\(\[data-dcr-native\]\) \.dcr-mark > i \{color:inherit\}/);
+});
+
+test('both DCR buttons share the up arrow, globe and color preference', () => {
+  assert.match(script,/const relayIcon = [^;]*fa-long-arrow-alt-up[^;]*fa-globe-americas/);
+  assert.match(script,/start\.innerHTML = relayIcon/);
+  assert.match(script,/entry\.innerHTML = [^;]*relayIcon/);
+  assert.doesNotMatch(script,/fa-long-arrow-alt-down|rotate\(180deg\)|fa-cog/);
+  assert.match(script,/for \(const button of \[start,entry\]\)[\s\S]*?button\.style\.setProperty\('--dcr-color',color\)/);
+});
+
 test('release files share a single version, code and public description', () => {
-  const version = script.match(/@version\s+([\d.]+)/)[1];
+  const version = script.match(/@version\s+(\S+)/)[1];
   assert.ok(demo.includes('Offline demo · '+version));
   assert.ok(demo.includes('<script>\n'+script+'</script>'));
   assert.ok(script.includes("installedVersion || '"+version+"'"));
@@ -67,6 +83,9 @@ test('release files share a single version, code and public description', () => 
   const shared = read('README.md').match(/<!-- BEGIN GREASY FORK -->([\s\S]*?)<!-- END GREASY FORK -->/);
   assert.ok(shared);
   assert.equal(shared[1].trim(), read('greasyfork.md').trim());
+  assert.match(shared[1], /select \*\*DCR Settings\*\* directly below/);
+  assert.match(script, /class="dashboard-link-label">DCR Settings<\/span>/);
+  assert.match(script, /#dcr-settings\.dashboard-link\s*\{white-space:nowrap\}/);
   assert.match(shared[1], /always responsible for confirming/);
   assert.match(shared[1], /Manage fighter receipts/);
   assert.match(shared[1], /Enable fighter transfers · BETA/);
@@ -666,6 +685,91 @@ for (const known of [false,true]) test('MC hard ceiling, independent of cargo, f
   cancel();
   assert.deepEqual([p.megacredits,s.megacredits,s.transfermegacredits],[15000,1234,0]);
 });
+test('notices follow the actual order, including edits and clearing all quantities',()=>{
+  const {t,s,options,edit,inspect,transferNotices}=advanced('torpedoes');
+  t.fullinfo=false;
+  options.megacredits=true;
+  const d=edit();
+  const messages=()=>{
+    const {info,notes}=transferNotices(d,inspect(d));
+    return [...info,...notes].join(' ');
+  };
+  assert.equal(messages(),'');
+  d.qty.megacredits=25;
+  assert.match(messages(),/^Target MC balance unknown/);
+  assert.doesNotMatch(messages(),/cargo hold|fuel tank|torpedo/i);
+  d.qty.megacredits=0;
+  d.qty.neutronium=1;
+  assert.match(messages(),/empty fuel tank/);
+  assert.doesNotMatch(messages(),/cargo hold|MC|torpedo/i);
+  d.qty.duranium=5;
+  assert.match(messages(),/cargo hold and fuel tank/);
+  d.qty.neutronium=0;
+  assert.doesNotMatch(messages(),/fuel tank|torpedo/i);
+  d.qty.torpedoes=1;
+  assert.match(messages(),/Unknown target torpedo type/);
+  assert.doesNotMatch(messages(),/Quantum/);
+  d.qty.torpedoes=d.qty.duranium=0;
+  assert.equal(messages(),'');
+  t.fullinfo=true;
+  const visible=edit({megacredits:10,torpedoes:2});
+  assert.equal(transferNotices(visible,inspect(visible)).notes.length,0);
+});
+
+test('Quantum notice requires a positive amount and a non-Federation player',()=>{
+  const {s,t,g,edit,inspect,transferNotices}=advanced('torpedoes');
+  s.torpedoid=t.torpedoid=11;
+  const d=edit();
+  const notes=()=>transferNotices(d,inspect(d)).notes.join(' ');
+  assert.equal(notes(),'');
+  d.qty.torpedoes=5;
+  assert.match(notes(),/Quantum/);
+  g.player.raceid=1;
+  assert.equal(notes(),'');
+  g.player.raceid=9;
+  d.qty.torpedoes=0;
+  assert.equal(notes(),'');
+});
+
+test('MC returns use a separate 10,000 MC balance and never add a checkbox',()=>{
+  const {s,t,edit,inspect}=advanced('megacredits');
+  t.fullinfo=false;
+  s.megacredits=9500;
+  const d=edit({megacredits:500});
+  assert.equal(inspect(d).atRisk,false);
+  d.qty.megacredits=600;
+  const r=inspect(d);
+  assert.deepEqual([r.mcGap,r.cargoGap,r.fuelGap,r.atRisk,r.confirmRisk],[100,0,0,true,false]);
+  d.qty.megacredits=0;
+  assert.equal(inspect(d).atRisk,false);
+  s.megacredits=10000;
+  assert.equal(inspect(edit({megacredits:10000})).mcGap,10000);
+  assert.match(inspect(edit({megacredits:10001})).error,/exceed/);
+  delete s.megacredits;
+  assert.equal(inspect(edit({megacredits:5})).mcGap,null);
+});
+
+test('protected MC count towards return risk without being added twice',()=>{
+  const {s,t,options,edit,inspect}=advanced('megacredits');
+  Object.assign(s,{transfertargettype:2,transfertargetid:t.id,transfermegacredits:100,megacredits:9990});
+  assert.equal(inspect(edit()).mcGap,90);
+  options.megacredits=false;
+  assert.equal(inspect(edit({duranium:1})).mcGap,90);
+});
+
+test('native read-only validation failure leaves the live turn paused',()=>{
+  const {g,context,commit,order,apply}=setup();
+  let reject, confirmed;
+  g.save=(ok,fail)=>{reject=fail;return {willCallback:'once'};};
+  commit(order(1),false,false,ok=>{confirmed=ok;});
+  g.readOnly=true;
+  reject('Data validation error');
+  assert.equal(confirmed,false);
+  assert.equal(context(g),null);
+  g.readOnly=false;
+  assert.throws(()=>apply(order(2)),/Reload the game/);
+});
+
 test('unknown torpedo type is advisory, known mismatches and unarmed hulls block',()=>{
   const {s,t,edit,send,inspect}=advanced('torpedoes');
   t.torpedoid=9;
