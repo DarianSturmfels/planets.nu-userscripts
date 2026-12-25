@@ -12,7 +12,7 @@ The receiving ship’s current load is often hidden. To keep this common transfe
 
 When the load is visible, DCR uses the remaining cargo space and fuel tank space. Only exceeding a displayed target cargo or fuel limit requires explicit acceptance of the risk of loss. The separate 10,000 MC limit cannot be overridden.
 
-**You are always responsible for confirming available cargo and fuel space with the owner of the target ship before transferring, even in a Full Alliance.** Excess cargo that cannot be returned safely will be lost.
+**You are always responsible for confirming available space with the owner of the target ship before transferring, even in a Full Alliance.** Check cargo, fuel and MegaCredits separately. For torpedoes, also agree on the type.
 
 ## Getting started
 
@@ -26,6 +26,12 @@ Install the script with a userscript manager such as Tampermonkey and reload [Pl
 Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans are available where the game supports them. Enable the other resources separately in Settings. If your game client lacks a required function for an optional resource, its row names the missing function. Other supported resources remain available.
 
 The legend below the rows shows **Available transfer** in cyan and **Locked transfer** in gray. A locked row has gray controls and a padlock next to the reason. If only **Max** is grayed out, you can still edit the amount.
+
+## Standard orders and multiple sessions
+
+**Open each game in only one tab, in one browser, on one device at a time.** A second session can overwrite orders when you leave the game, even if you only opened the ship there. This can happen in the standard client with all userscripts disabled. If you see a validation error or a read-only indicator, reload the turn and verify the orders and balances before continuing.
+
+DCR creates standard Planets.nu transfer orders in live turns. After loading the latest turn, you can review or edit the order in the regular transfer dialog without DCR. Returning a large order through a small hold may take several trips. The browser that made a fighter purchase holds the receipt for its refund. Manual changes to the fighter quantity or destination can invalidate that receipt.
 
 ## One relay per target
 
@@ -54,15 +60,15 @@ In **Icon color**, choose Lime (default), cyan or Planets.nu gray. Your choice a
 
 ### Enable MegaCredits transfers
 
-Only existing planetary MegaCredits (MC) are available. DCR never sells supplies. MC take no cargo space. The maximum is 10,000 MC minus the visible balance on the target. For a hidden balance, DCR allows up to 10,000 MC and shows a notice. You cannot override this limit. Other transfers and purchases by the recipient may affect the actual space.
+Only existing planetary MegaCredits (MC) are available. DCR never sells supplies. MC take no cargo space. The maximum is 10,000 MC minus the visible balance on the target. For a hidden balance, DCR allows up to 10,000 MC and shows a notice when the order includes MC. You cannot override this limit. Other transfers and purchases by the recipient may affect the actual space.
 
 ### Enable torpedo transfers
 
 Use the normal starbase interface to stock the required torpedoes first. DCR never builds torpedoes or upgrades technology. The relay’s installed launchers determine the type. DCR uses only matching stock and leaves torpedoes on board the relay untouched. The game must allow direct ammunition transfers.
 
-A target without launcher capacity, a known unarmed target or a known type mismatch blocks the torpedo row. When the type is unknown, verify it with the recipient. The warning requires no extra confirmation. Incompatible ammunition may return and overload the relay. The prediction simulator may handle failures differently from the host.
+A target without launcher capacity, a known unarmed target or a known type mismatch blocks the torpedo row. When you enter a torpedo quantity and the target type is unknown, DCR reminds you to verify it with the recipient. The warning requires no extra confirmation. Incompatible ammunition may return and overload the relay. The prediction simulator may handle failures differently from the host.
 
-**Quantum Torpedoes** already stored at the base can be transferred by any race with a matching relay. Only the Federation can manufacture them at a suitably equipped starbase with the required advantage. Other races can use the MKT friendly code aboard a ship with Quantum Torpedo launchers and unload the torpedoes at a starbase. DCR warns non-Federation players and cannot verify the origin of the stock.
+**Quantum Torpedoes** already stored at the base can be transferred by any race with a matching relay. Only the Federation can manufacture them at a suitably equipped starbase with the required advantage. Other races can use the MKT friendly code aboard a ship with Quantum Torpedo launchers and unload the torpedoes at a starbase. DCR warns non-Federation players when they schedule Quantum Torpedoes and cannot verify the origin of the stock.
 
 ### Enable fighter transfers · BETA
 
@@ -82,9 +88,13 @@ Review the purchase cost before applying. MC, Tritanium and Molybdenum are share
 
 **Max is an estimate.** When the target’s load is hidden, DCR assumes an empty ship. Even when the load is visible, the owner may load more cargo or fuel during the turn. DCR cannot reserve space on another player’s ship.
 
-**Free on relay** shows how much the relay could take back right now. Torpedoes and fighters use cargo space. Scheduled ammunition counts toward the target’s load and the possible return. MegaCredits take no cargo space. Fuel only fits in the tank. If a foreign transfer fails, returned cargo may overload the relay. The host can then reduce both the returned cargo and the cargo already on board. Excess fuel may also be lost.
+The same return rules apply to standard and DCR orders. Anything the target cannot accept returns to the sending ship. **Any excess that does not fit on the relay is lost.** Cargo already aboard can also be at risk. Do not rely on a particular order of priority.
 
-The warning shows how much would **not fit if the entire order came back**. This is a capacity estimate, not a prediction of how much will be lost. For example, a 1,200 KT order and a relay with 2 KT free leave a shortfall of 1,198 KT on a full return.
+**Free on relay** shows how much the ship can currently take back. Minerals, supplies, clans, fighters and torpedoes share the hold. Fuel uses the tank. MegaCredits have their own 10,000 MC limit per ship. For example, if both ships already carry 10,000 MC, neither can hold any additional MC from the order.
+
+Capacity and compatibility notices follow the quantities in the order. Set the corresponding amount back to zero to clear its notice. Reasons for locked rows, purchase receipt problems and save errors stay visible while they apply.
+
+The return warning shows how much would **not fit if the entire order came back**. This is a capacity estimate, not a prediction of how much will be lost. For example, a 1,200 KT order and a relay with 2 KT free leave a shortfall of 1,198 KT on a full return.
 
 - **Within the displayed target limits**, return warnings are advisory. You can apply the order without a risk checkbox even if the target’s load or the relay’s return space is unknown.
 - **Above the displayed cargo or fuel limit**, reduce the amount or tick **I accept the risk of loss** to proceed.

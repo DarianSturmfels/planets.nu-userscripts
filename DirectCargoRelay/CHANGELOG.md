@@ -1,5 +1,12 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 1.0.0-rc.1
+
+- Show cargo, fuel, MegaCredit, unknown torpedo type and Quantum Torpedo notices only for the relevant amounts in the order. Keep lock reasons and save errors visible.
+- Include the relay’s separate 10,000 MC limit in return estimates. Explain losses consistently for all resources. The MC ceiling and risk confirmation rules are unchanged.
+- Document normal transfer editing, local fighter receipts and the risk of opening one game in multiple sessions. Fighter transfers and automatic purchases remain **BETA**.
+- Update the offline demo and add tests for changing quantities, return limits and client validation failures.
+
 ## 0.1.20
 
 - Give each relay an exclusive target. An order from any other own ship now blocks that target. Continue editing the same relay’s manual orders for enabled resources.
