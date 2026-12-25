@@ -52,7 +52,7 @@ The client may keep local edits in its turn cache. Reload the game to start over
 
 ## Settings
 
-In both **Modern** and **Classic**, select **DirectCargoRelay** directly below **Game Settings** in the left dashboard menu. If the sidebar is hidden, look for the shortcut at the start of the overview.
+In both **Modern** and **Classic**, select **DCR Settings** directly below **Game Settings** in the left dashboard menu. If the sidebar is hidden, look for the shortcut at the start of the overview.
 
 In **Icon color**, choose Lime (default), cyan or Planets.nu gray. Your choice applies to all games in this browser. The installed script version appears at the bottom left of the dialog, next to **Done**.
 
@@ -149,7 +149,7 @@ DCR uses the browser’s Web Locks API to coordinate live fighter purchases, ref
 
 DCR automatically removes earlier turns’ receipts when you load a later live turn for the same game and player. Records from games you never reopen can remain in this browser.
 
-1. Open **DirectCargoRelay → Manage fighter receipts** in the dashboard settings.
+1. Open **DCR Settings → Manage fighter receipts** in the dashboard settings.
 2. Check the game, player, turn, planet and base. Select the relay receipts you want to remove. A pending save shows the affected relays and purchase counts before and after the attempted change. A pending or unreadable record is one item covering the entire base in that turn. Removing it also removes the other relays’ receipts at that base. A relay’s alternative and archived purchase details are included with its receipt.
 3. Click **Review selection**. Check the list again, then choose **Go back** or **Delete permanently**. DCR skips busy or changed records.
 

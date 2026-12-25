@@ -38,7 +38,7 @@
 // Usage (current web client at https://planets.nu/)
 // Select your ship at your own planet with an eligible foreign ship present.
 // Click the globe with the up arrow next to Unload. Choose the target and amounts.
-// In either dashboard layout, use DirectCargoRelay below Game Settings.
+// In either dashboard layout, use DCR Settings below Game Settings.
 // Apply saves live orders. Apply locally changes only the displayed historical,
 // predicted or finished turn. Advance a prediction to let the client process it.
 // Cancel returns enabled resources to the planet or starbase, refunding
@@ -1298,11 +1298,11 @@
     entry.id = 'dcr-settings';
     entry.type = 'button';
     entry.lang = 'en';
-    entry.title = 'DirectCargoRelay settings';
+    entry.title = 'DCR Settings';
     entry.setAttribute('aria-label',entry.title);
     entry.setAttribute('aria-haspopup','dialog');
     entry.innerHTML = '<i aria-hidden="true" class="fas fa-cog"></i>' +
-      '<span class="dashboard-link-label">DirectCargoRelay</span>' +
+      '<span class="dashboard-link-label">DCR Settings</span>' +
       '<span aria-hidden="true" class="dashboard-link-arrow"> »</span>';
     entry.onclick = openPreferences;
     const menuItem = document.createElement('li');
@@ -1335,6 +1335,7 @@
 
     const styles = document.createElement('style');
     styles.textContent = `
+      #dcr-settings.dashboard-link {white-space:nowrap}
       #dcr-settings.dcr-compact {
         display:flex;align-items:center;gap:7px;align-self:flex-start;clear:both;
         padding:7px 10px;margin:0 0 10px;background:#18242f;color:white;

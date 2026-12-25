@@ -67,6 +67,9 @@ test('release files share a single version, code and public description', () => 
   const shared = read('README.md').match(/<!-- BEGIN GREASY FORK -->([\s\S]*?)<!-- END GREASY FORK -->/);
   assert.ok(shared);
   assert.equal(shared[1].trim(), read('greasyfork.md').trim());
+  assert.match(shared[1], /select \*\*DCR Settings\*\* directly below/);
+  assert.match(script, /class="dashboard-link-label">DCR Settings<\/span>/);
+  assert.match(script, /#dcr-settings\.dashboard-link\s*\{white-space:nowrap\}/);
   assert.match(shared[1], /always responsible for confirming/);
   assert.match(shared[1], /Manage fighter receipts/);
   assert.match(shared[1], /Enable fighter transfers · BETA/);

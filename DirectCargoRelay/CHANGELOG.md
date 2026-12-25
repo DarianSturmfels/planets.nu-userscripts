@@ -2,6 +2,7 @@
 
 ## 1.0.0-rc.1
 
+- Use **DCR Settings** in both dashboard menus and keep the Classic arrow on the same line.
 - Show cargo, fuel, MegaCredit, unknown torpedo type and Quantum Torpedo notices only for the relevant amounts in the order. Keep lock reasons and save errors visible.
 - Include the relay’s separate 10,000 MC limit in return estimates. Explain losses consistently for all resources. The MC ceiling and risk confirmation rules are unchanged.
 - Document normal transfer editing, local fighter receipts and the risk of opening one game in multiple sessions. Fighter transfers and automatic purchases remain **BETA**.
