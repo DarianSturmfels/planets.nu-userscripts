@@ -1,5 +1,10 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 1.0.0-rc.2
+
+- Use the native upward arrow and globe for the ship’s transfer button and **DCR Settings**. Fit the pair into the Classic sidebar and the Modern icon column.
+- Apply the existing **Icon color** preference immediately to both icons and the dashboard label, including the Classic chevron.
+
 ## 1.0.0-rc.1
 
 - Use **DCR Settings** in both dashboard menus and keep the Classic arrow on the same line.

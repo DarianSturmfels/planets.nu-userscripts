@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      1.0.0-rc.1
+// @version      1.0.0-rc.2
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -1076,9 +1076,10 @@
     start.setAttribute('aria-label',start.title);
     start.setAttribute('aria-haspopup','dialog');
     start.hidden = true;
-    // Use the very same Font Awesome glyphs as the client's unload action.
-    // Rotate only the arrow so even older icon sets match the native symbol.
-    start.innerHTML = '<i aria-hidden="true" class="fas fa-long-arrow-alt-down"></i><i aria-hidden="true" class="fas fa-globe-americas"></i>';
+    // Both entry points use the same pair of native Font Awesome glyphs.
+    const relayIcon = '<i aria-hidden="true" class="fas fa-long-arrow-alt-up"></i>' +
+      '<i aria-hidden="true" class="fas fa-globe-americas"></i>';
+    start.innerHTML = relayIcon;
     // Keep the existing browser-wide icon choice across upgrades.
     const colorKey = ID + '.iconColor';
     const palette = new Map([
@@ -1146,7 +1147,7 @@
     root.append(prefs);
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.0.0-rc.1');
+    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.0.0-rc.2');
     const choices = $('#choices');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');
@@ -1171,8 +1172,10 @@
     }
     function paintIcon() {
       const color = palette.get(selected)[1];
-      if (start.style.getPropertyValue('--dcr-color') !== color)
-        start.style.setProperty('--dcr-color',color);
+      for (const button of [start,entry]) {
+        if (button.style.getPropertyValue('--dcr-color') !== color)
+          button.style.setProperty('--dcr-color',color);
+      }
     }
     function reflectPreference() {
       nativeColor(document.getElementById('unallbottom'));
@@ -1301,7 +1304,7 @@
     entry.title = 'DCR Settings';
     entry.setAttribute('aria-label',entry.title);
     entry.setAttribute('aria-haspopup','dialog');
-    entry.innerHTML = '<i aria-hidden="true" class="fas fa-cog"></i>' +
+    entry.innerHTML = '<span class="dcr-mark" aria-hidden="true">'+relayIcon+'</span>' +
       '<span class="dashboard-link-label">DCR Settings</span>' +
       '<span aria-hidden="true" class="dashboard-link-arrow"> »</span>';
     entry.onclick = openPreferences;
@@ -1338,13 +1341,31 @@
       #dcr-settings.dashboard-link {white-space:nowrap}
       #dcr-settings.dcr-compact {
         display:flex;align-items:center;gap:7px;align-self:flex-start;clear:both;
-        padding:7px 10px;margin:0 0 10px;background:#18242f;color:white;
+        padding:7px 10px;margin:0 0 10px;background:#18242f;
         border:1px solid #536a7c;border-radius:4px;cursor:pointer;font:14px "Segoe UI",sans-serif;
       }
       #dcr-settings.dcr-compact .dashboard-link-label {
         display:inline;float:none;width:auto;height:auto;margin:0;text-transform:none;font:inherit;
       }
       #dcr-settings.dcr-compact .dashboard-link-arrow {display:none}
+      #DashboardMenu #dcr-settings.dashboard-link, #dcr-settings.dcr-compact {
+        color:var(--dcr-color);
+      }
+      /* Keep the native 20px icon column in Modern, including its icon-only layout. */
+      #dcr-settings .dcr-mark {
+        display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;
+        width:20px;flex:0 0 20px;font-size:12px;line-height:1;pointer-events:none;
+      }
+      #DashboardMenu #dcr-settings .dcr-mark > i, #dcr-settings.dcr-compact .dcr-mark > i {
+        display:inline-block;flex:none;color:inherit;font-size:inherit;line-height:1;
+      }
+      /* Classic has just 110px for the icon, label and trailing arrow. */
+      #DashboardMenu:not(.dashboard-modern *) #dcr-settings.dashboard-link {
+        font-size:13px;letter-spacing:-.02em;
+      }
+      #DashboardMenu:not(.dashboard-modern *) #dcr-settings .dcr-mark {
+        width:16px;flex-basis:16px;font-size:10px;letter-spacing:normal;margin-right:3px;
+      }
       #dcr-settings:focus-visible {outline:2px solid #83e9ec;outline-offset:-2px}
       #dcr-transfer-button {
         appearance:none;box-sizing:border-box;float:right;display:inline-flex;
@@ -1355,7 +1376,6 @@
       }
       #dcr-transfer-button[hidden]{display:none!important}
       #dcr-transfer-button > *{pointer-events:none;color:inherit;font-size:inherit;line-height:1}
-      #dcr-transfer-button > :first-child {display:inline-block;transform:rotate(180deg)}
       #dcr-transfer-button:is(:hover,:focus-visible){color:color-mix(in srgb,var(--dcr-color,${palette.get(defaultColor)[1]}) 55%,white);background:#12434d}
       #dcr-transfer-button:focus-visible{outline:1px solid var(--dcr-color,${palette.get(defaultColor)[1]});outline-offset:-2px}
       /* Preserve native right-to-left order. Only visible items take up room.

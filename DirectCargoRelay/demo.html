@@ -26,7 +26,8 @@ small{font-size:14px;color:#a8bed2}
 #readyCheckBox{color:#8acc95;font-size:17px}
 #rNavTop i{display:inline-block;vertical-align:middle;font-style:normal}
 #rNavTop .fa-long-arrow-alt-down{width:9px;height:13px;background:currentColor;clip-path:polygon(35% 0,65% 0,65% 59%,100% 59%,50% 100%,0 59%,35% 59%)}
-#rNavTop .fa-globe-americas{width:13px;height:13px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 0a10 10 0 1 1 0 20A10 10 0 0 1 10 0M3 5l3-3 5-1 1 2-3 1 1 2-3 2 1 2 3-1 4 3-3 3-1 3-2-1v-3l-2-2v-2L4 8ZM15 4l3 2 1 4-2-2-2-1Z'/%3E%3C/svg%3E") center/contain no-repeat}
+#rNavTop .fa-long-arrow-alt-up,#dcr-settings .fa-long-arrow-alt-up{width:.625em;height:1em;background:currentColor;clip-path:polygon(50% 0,100% 41%,65% 41%,65% 100%,35% 100%,35% 41%,0 41%)}
+#rNavTop .fa-globe-americas,#dcr-settings .fa-globe-americas{width:1em;height:1em;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 0a10 10 0 1 1 0 20A10 10 0 0 1 10 0M3 5l3-3 5-1 1 2-3 1 1 2-3 2 1 2 3-1 4 3-3 3-1 3-2-1v-3l-2-2v-2L4 8ZM15 4l3 2 1 4-2-2-2-1Z'/%3E%3C/svg%3E") center/contain no-repeat}
 #rNavTop .reports,#rNavTop .warnings{font-size:16px;color:#ffdf33}
 #rNavTop .reports{color:cyan}
 #rNavTop span{position:absolute;bottom:2px;right:6px;font-size:10px;line-height:14px;color:#ddd;width:16px;height:16px;background:#222;border-radius:50%;border:1px solid #888}
@@ -44,8 +45,8 @@ small{font-size:14px;color:#a8bed2}
 #DashboardMenu button:disabled{color:#c1d3df;cursor:default}
 #DashboardContent{align-self:center;padding:10px}
 .report-heading b{display:block;font-size:23px}
-#DashboardMenu i::before{content:"⚙";font-style:normal;color:#a8bed2;line-height:1;font-size:17px}
-.dashboard-modern .dashboard-link-arrow,#dashboardDemo:not(.dashboard-modern) i{display:none}
+#DashboardMenu .fa-gear::before{content:"⚙";font-style:normal;color:#a8bed2;line-height:1;font-size:17px}
+.dashboard-modern .dashboard-link-arrow,#dashboardDemo:not(.dashboard-modern) .fa-gear{display:none}
 #dashboardDemo:not(.dashboard-modern) .dashboard-link{gap:4px}
 @media(max-width:480px){#dashboardDemo{grid-template-columns:1fr}#DashboardContent{display:none}}
 #turnPicker{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-block:1px solid #335269;padding:12px 0}
@@ -63,7 +64,7 @@ td:last-child{color:#7ee3dd;font-weight:600}footer{margin-top:20px}#summary{font
 @media(max-width:600px){body>main{padding-top:12px}article{padding:9px}table{font-size:13px}th{font-size:11px}section{gap:6px}}
 </style></head>
 <body><main>
-<nav><span class="tag">Offline demo · 1.0.0-rc.1</span><select id="example" aria-label="Scenario">
+<nav><span class="tag">Offline demo · 1.0.0-rc.2</span><select id="example" aria-label="Scenario">
 <option value="base">NFC → empty LDSF</option><option value="fighter">Fighters · reserve and purchase</option><option value="invalid">Fighters · inconsistent receipt</option><option value="paused">Fighters · unresolved purchase</option><option value="overbase">Fighters · overfull mining station</option><option value="torp">Torpedoes · unknown launchers</option><option value="qt">Quantum torpedoes · existing stock</option><option value="mc">MegaCredits · hard limit</option><option value="conflict">Exclusive target · another relay</option><option value="full">Full LDSF · empty fuel tank</option><option value="partial">LDSF with 300 KT on board</option><option value="switch">Cancel a saved transfer · two ships</option><option value="mixed">Mixed order · keep MC and torpedoes</option><option value="unknown">Unknown target load</option><option value="returns">Return risk · cargo and fuel</option>
 </select></nav>
 <h1>Darian’s Direct Cargo Relay</h1>
@@ -310,7 +311,7 @@ reset();
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      1.0.0-rc.1
+// @version      1.0.0-rc.2
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -1385,9 +1386,10 @@ reset();
     start.setAttribute('aria-label',start.title);
     start.setAttribute('aria-haspopup','dialog');
     start.hidden = true;
-    // Use the very same Font Awesome glyphs as the client's unload action.
-    // Rotate only the arrow so even older icon sets match the native symbol.
-    start.innerHTML = '<i aria-hidden="true" class="fas fa-long-arrow-alt-down"></i><i aria-hidden="true" class="fas fa-globe-americas"></i>';
+    // Both entry points use the same pair of native Font Awesome glyphs.
+    const relayIcon = '<i aria-hidden="true" class="fas fa-long-arrow-alt-up"></i>' +
+      '<i aria-hidden="true" class="fas fa-globe-americas"></i>';
+    start.innerHTML = relayIcon;
     // Keep the existing browser-wide icon choice across upgrades.
     const colorKey = ID + '.iconColor';
     const palette = new Map([
@@ -1455,7 +1457,7 @@ reset();
     root.append(prefs);
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.0.0-rc.1');
+    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.0.0-rc.2');
     const choices = $('#choices');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');
@@ -1480,8 +1482,10 @@ reset();
     }
     function paintIcon() {
       const color = palette.get(selected)[1];
-      if (start.style.getPropertyValue('--dcr-color') !== color)
-        start.style.setProperty('--dcr-color',color);
+      for (const button of [start,entry]) {
+        if (button.style.getPropertyValue('--dcr-color') !== color)
+          button.style.setProperty('--dcr-color',color);
+      }
     }
     function reflectPreference() {
       nativeColor(document.getElementById('unallbottom'));
@@ -1610,7 +1614,7 @@ reset();
     entry.title = 'DCR Settings';
     entry.setAttribute('aria-label',entry.title);
     entry.setAttribute('aria-haspopup','dialog');
-    entry.innerHTML = '<i aria-hidden="true" class="fas fa-cog"></i>' +
+    entry.innerHTML = '<span class="dcr-mark" aria-hidden="true">'+relayIcon+'</span>' +
       '<span class="dashboard-link-label">DCR Settings</span>' +
       '<span aria-hidden="true" class="dashboard-link-arrow"> »</span>';
     entry.onclick = openPreferences;
@@ -1647,13 +1651,31 @@ reset();
       #dcr-settings.dashboard-link {white-space:nowrap}
       #dcr-settings.dcr-compact {
         display:flex;align-items:center;gap:7px;align-self:flex-start;clear:both;
-        padding:7px 10px;margin:0 0 10px;background:#18242f;color:white;
+        padding:7px 10px;margin:0 0 10px;background:#18242f;
         border:1px solid #536a7c;border-radius:4px;cursor:pointer;font:14px "Segoe UI",sans-serif;
       }
       #dcr-settings.dcr-compact .dashboard-link-label {
         display:inline;float:none;width:auto;height:auto;margin:0;text-transform:none;font:inherit;
       }
       #dcr-settings.dcr-compact .dashboard-link-arrow {display:none}
+      #DashboardMenu #dcr-settings.dashboard-link, #dcr-settings.dcr-compact {
+        color:var(--dcr-color);
+      }
+      /* Keep the native 20px icon column in Modern, including its icon-only layout. */
+      #dcr-settings .dcr-mark {
+        display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;
+        width:20px;flex:0 0 20px;font-size:12px;line-height:1;pointer-events:none;
+      }
+      #DashboardMenu #dcr-settings .dcr-mark > i, #dcr-settings.dcr-compact .dcr-mark > i {
+        display:inline-block;flex:none;color:inherit;font-size:inherit;line-height:1;
+      }
+      /* Classic has just 110px for the icon, label and trailing arrow. */
+      #DashboardMenu:not(.dashboard-modern *) #dcr-settings.dashboard-link {
+        font-size:13px;letter-spacing:-.02em;
+      }
+      #DashboardMenu:not(.dashboard-modern *) #dcr-settings .dcr-mark {
+        width:16px;flex-basis:16px;font-size:10px;letter-spacing:normal;margin-right:3px;
+      }
       #dcr-settings:focus-visible {outline:2px solid #83e9ec;outline-offset:-2px}
       #dcr-transfer-button {
         appearance:none;box-sizing:border-box;float:right;display:inline-flex;
@@ -1664,7 +1686,6 @@ reset();
       }
       #dcr-transfer-button[hidden]{display:none!important}
       #dcr-transfer-button > *{pointer-events:none;color:inherit;font-size:inherit;line-height:1}
-      #dcr-transfer-button > :first-child {display:inline-block;transform:rotate(180deg)}
       #dcr-transfer-button:is(:hover,:focus-visible){color:color-mix(in srgb,var(--dcr-color,${palette.get(defaultColor)[1]}) 55%,white);background:#12434d}
       #dcr-transfer-button:focus-visible{outline:1px solid var(--dcr-color,${palette.get(defaultColor)[1]});outline-offset:-2px}
       /* Preserve native right-to-left order. Only visible items take up room.

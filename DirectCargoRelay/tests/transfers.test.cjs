@@ -58,6 +58,14 @@ function setup({known = false, local = false, items=new Map(), locks=lockManager
   return {...box.state, order, apply, ...api,items,storage,clock,timer: () => timer};
 }
 
+test('both DCR buttons share the up arrow, globe and color preference', () => {
+  assert.match(script,/const relayIcon = [^;]*fa-long-arrow-alt-up[^;]*fa-globe-americas/);
+  assert.match(script,/start\.innerHTML = relayIcon/);
+  assert.match(script,/entry\.innerHTML = [^;]*relayIcon/);
+  assert.doesNotMatch(script,/fa-long-arrow-alt-down|rotate\(180deg\)|fa-cog/);
+  assert.match(script,/for \(const button of \[start,entry\]\)[\s\S]*?button\.style\.setProperty\('--dcr-color',color\)/);
+});
+
 test('release files share a single version, code and public description', () => {
   const version = script.match(/@version\s+(\S+)/)[1];
   assert.ok(demo.includes('Offline demo · '+version));
