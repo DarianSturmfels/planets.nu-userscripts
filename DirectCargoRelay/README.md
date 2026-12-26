@@ -6,12 +6,14 @@ To try a transfer with sample data, download [the offline demo](demo.html) and o
 
 To run the automated checks, use `node --test tests/transfers.test.cjs` in the DirectCargoRelay directory with Node.js 20 or later. The tests use sample data and never connect to a game.
 
+For optional layout tests, install Playwright and its Chromium browser in a development environment (`npm install --no-save playwright`, then `npx playwright install chromium`). Run `node --test tests/layout.cjs`. Set `DCR_BROWSER=chrome` to use an installed Google Chrome instead of bundled Chromium. These tests run against the offline demo, including simulated dashboard navigation. Check the real Classic and Modern dashboards separately before release.
+
 <!-- BEGIN GREASY FORK -->
 ## Send cargo through a small ship in one order
 
 Darian’s Direct Cargo Relay lets you send resources from your planet to another player’s ship at the same location. One of your ships acts as the relay. You can enter the full amount at once, even when it exceeds the relay’s cargo capacity.
 
-**Version 1.0.0 is the first stable release.** Fighter transfers and automatic fighter purchases remain optional **BETA** features, disabled by default.
+**Version 1.1.0** adds dashboard settings and keeps transfer buttons in place as you adjust amounts. Fighter transfers and automatic fighter purchases remain optional **BETA** features, disabled by default.
 
 ## Design philosophy and intended use
 
@@ -33,6 +35,8 @@ Install the script with a userscript manager such as Tampermonkey and reload [Pl
 2. In the ship’s bottom toolbar, click the **globe with the up arrow** next to the standard unload icon. The tooltip reads **DirectCargoRelay**.
 3. Choose the target ship. Enter whole numbers, use the 1, 10, 100 and 1,000 step buttons, or click **Max** for a resource.
 4. Check the target limits and **Free on relay**. If prompted, reduce the amounts or tick **I accept the risk of loss**. In a live turn, click **Apply** to save the order through the game client. In a simulation, click **Apply locally**.
+
+For repeated clicks, keep the pointer on the same step button. The line above the rows is reserved for capacity advice. As amounts change, warnings and actions below the rows can move down or up. On shorter screens, scroll down to review all warnings before applying the order.
 
 Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans are available where the game supports them. Enable the other resources separately in Settings. If your game client lacks a required function for an optional resource, its row names the missing function. Other supported resources remain available.
 
@@ -65,7 +69,7 @@ The client may keep local edits in its turn cache. Reload the game to start over
 
 In both **Modern** and **Classic**, select **DCR Settings** directly below **Game Settings** in the left dashboard menu. If the sidebar is hidden, look for the shortcut at the start of the overview.
 
-The Modern dashboard shows the transfer button’s up arrow and globe beside **DCR Settings**. Classic shows only **DCR Settings »**. Under **Icon color**, Lime (default) and Cyan update the transfer button and dashboard entry together. **Planets.nu gray** uses the dashboard’s own text and icon colors in the menu and the Unload button’s color on the ship. Your choice applies to all games in this browser. The installed script version appears at the bottom left of the dialog, next to **Done**.
+The Modern dashboard shows the transfer button’s up arrow and globe beside **DCR Settings**. Classic shows only **DCR Settings »**. Under **Icon color**, Lime (default) and Cyan update the transfer button and dashboard entry together. **Planets.nu gray** uses the dashboard’s own text and icon colors in the menu and the Unload button’s color on the ship. Your choice applies to all games in this browser. The settings open directly in the dashboard and save automatically. The installed version appears at the bottom of the page. Select another dashboard item to leave. If the sidebar is hidden, select the overview shortcut again to collapse the settings.
 
 **Additional transfer options** are off by default. Unavailable rows show the reason. Disabled options hide the corresponding rows. Enabling these options increases the complexity of orders and cancellations. Always check free cargo and fuel space, the available MegaCredit balance, matching torpedo types and other planned transfers with the recipient.
 

@@ -1,0 +1,161 @@
+// Optional browser regression tests for the standalone demo (no game connection).
+// Run with node --test tests/layout.cjs after installing Playwright and Chromium.
+const {test, before, after} = require('node:test');
+const assert = require('node:assert/strict');
+const {chromium} = require('playwright');
+const {pathToFileURL} = require('node:url');
+const path = require('node:path');
+const demo = pathToFileURL(path.resolve(__dirname, '../demo.html')).href;
+let browser;
+before(async () => { browser = await chromium.launch({channel:process.env.DCR_BROWSER || undefined,ignoreDefaultArgs:['--hide-scrollbars']}); });
+after(async () => { await browser?.close(); });
+
+async function openDemo(t,width=1440,height=900) {
+  const page=await browser.newPage({viewport:{width,height},offline:true});
+  page.setDefaultTimeout(4000);
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  t.after(async()=>{ await page.close(); assert.deepEqual(errors,[]); });
+  await page.goto(demo);
+  await page.locator('#dcr-settings').waitFor();
+  return page;
+}
+
+for (const layout of ['classic','modern']) {
+  test(layout+' settings use the dashboard, preserve preferences and leave navigation usable',async t=>{
+    const page=await openDemo(t);
+    await page.selectOption('#layout',layout);
+    const menu=page.locator('#dcr-settings');
+    const pane=page.locator('#DashboardContent > #dcr-settings-pane');
+    await menu.click();
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    assert.ok(await pane.isVisible());
+    assert.match(await pane.locator('#scriptVersion').innerText(),/Version \d+\.\d+\.\d+/);
+    await pane.locator('[value=cyan]').check();
+    await pane.locator('#fighters').check();
+    await pane.locator('#purchase').check();
+    await pane.locator('[value=custom]').check();
+    await pane.locator('#custom').fill('40');
+    await pane.locator('#custom').press('Tab');
+    await pane.locator('summary').click();
+    await pane.locator('#receiptList p').waitFor();
+    await page.locator('#overview').click();
+    assert.equal(await pane.count(),0);
+    await menu.click();
+    for (const selector of ['[value=cyan]','#fighters','#purchase','[value=custom]'])
+      assert.ok(await pane.locator(selector).isChecked());
+    assert.equal(await pane.locator('#custom').inputValue(),'40');
+    assert.equal(await pane.locator('#receiptManager[open]').count(),0);
+    await page.locator('#overview').click();
+    await page.selectOption('#example','fighter');
+    await page.locator('#dcr-transfer-button').click();
+    const initial=await positions(page);
+    await page.locator('[data-key=fighters]').fill('100');
+    assert.deepEqual(await positions(page),initial);
+    assert.match(await page.locator('#plan').innerText(),/Purchased 80/);
+  });
+}
+
+async function positions(page) {
+  return page.locator('dialog[open], #rows button').evaluateAll(nodes=>nodes.map(node=>{
+    const {x,y}=node.getBoundingClientRect();
+    return [x,y];
+  }));
+}
+
+for (const [width,height] of [[1920,1080],[1366,768],[1024,680],[800,900]]) {
+  test(width+'x'+height+' step and Max buttons stay put through warnings and clearing',async t=>{
+    const page=await openDemo(t,width,height);
+    await page.selectOption('#example','unknown');
+    await page.locator('#dcr-transfer-button').click();
+    const before=await positions(page);
+    assert.equal(before.length,1+6*9);
+    const button=page.getByRole('button',{name:'Duranium +100',exact:true});
+    const {x,y,width:w,height:h}=await button.boundingBox();
+    for(let i=1;i<=13;i++) {
+      await page.mouse.click(x+w/2,y+h/2);
+      assert.equal(await page.locator('[data-key=duranium]').inputValue(),String(i*100));
+      assert.deepEqual(await positions(page),before);
+      assert.equal(await page.locator('#confirmRisk').isVisible(),i>12);
+    }
+    await page.locator('[data-key=neutronium]').fill('600');
+    assert.match(await page.locator('#capacityNote').innerText(),/cargo hold and fuel tank/);
+    assert.deepEqual(await positions(page),before);
+    await page.locator('[data-key=duranium]').fill('0');
+    await page.locator('[data-key=neutronium]').fill('0');
+    assert.equal(await page.locator('#capacityNote').innerText(),'');
+    assert.deepEqual(await positions(page),before);
+  });
+}
+
+test('removing a warning at the bottom of a scrolled dialog keeps the clicked row in place',async t=>{
+  const page=await openDemo(t,1280,660);
+  await page.locator('#dcr-transfer-button').click();
+  await page.locator('[data-key=duranium]').fill('1201');
+  const dialog=page.locator('dialog[open]');
+  await dialog.evaluate(node=>{node.scrollTop=node.scrollHeight;});
+  const before=await positions(page);
+  assert.ok(await dialog.evaluate(node=>node.scrollTop>0));
+  const minus=page.getByRole('button',{name:'Duranium −1',exact:true});
+  await minus.click();
+  assert.equal(await page.locator('[data-key=duranium]').inputValue(),'1200');
+  assert.deepEqual(await positions(page),before);
+  await dialog.evaluate(node=>{node.scrollTop=0;});
+  await page.locator('#close').click();
+  await page.locator('#dcr-transfer-button').click();
+  assert.equal(await dialog.evaluate(node=>node.scrollTop),0);
+});
+
+test('dashboard replacement updates the client pane and preserves the receipt review',async t=>{
+  const page=await openDemo(t);
+  await page.selectOption('#example','invalid');
+  await page.evaluate(()=>{
+    const content=document.querySelector('#DashboardContent');
+    vgap.dash={content:{
+      0:content,
+      empty(){content.replaceChildren();},
+      children(selector){return content.querySelectorAll(selector);}
+    }};
+  });
+  await page.locator('#dcr-settings').click();
+  assert.ok(await page.evaluate(()=>vgap.dash.pane[0]===document.querySelector('#dcr-settings-pane')));
+  await page.locator('#receiptManager summary').click();
+  await page.locator('#receiptList input').first().check();
+  await page.locator('#reviewDelete').click();
+  assert.ok(await page.locator('#confirmDelete').isVisible());
+  await page.locator('#keepReceipts').click();
+  assert.ok(await page.locator('#receiptList input').first().isChecked());
+  await page.locator('#overview').click();
+  assert.equal(await page.locator('#dcr-settings-pane').count(),0);
+});
+
+test('the compact overview shortcut expands and collapses settings without replacing the overview',async t=>{
+  const page=await openDemo(t);
+  await page.selectOption('#layout','classic');
+  await page.addStyleTag({content:'#DashboardMenu{display:none}'});
+  await page.setViewportSize({width:720,height:800});
+  const shortcut=page.locator('#TurnSummary > #dcr-settings');
+  await shortcut.click();
+  const pane=page.locator('#TurnSummary > #dcr-settings-pane');
+  assert.ok(await pane.isVisible());
+  await shortcut.click();
+  assert.equal(await pane.count(),0);
+  assert.ok(await shortcut.isVisible());
+});
+
+test('optional rows stay fixed when ammunition and money notices appear together',async t=>{
+  const page=await openDemo(t,1366,768);
+  await page.selectOption('#example','torp');
+  await page.locator('#dcr-settings').click();
+  await page.locator('#megacredits').check();
+  await page.locator('#torpedoes').check();
+  await page.locator('#overview').click();
+  await page.locator('#dcr-transfer-button').click();
+  const initial=await positions(page);
+  await page.locator('[data-key=torpedoes]').fill('100');
+  await page.locator('[data-key=megacredits]').fill('10000');
+  const advice=await page.locator('#advice').innerText();
+  assert.match(advice,/Unknown target torpedo type/);
+  assert.match(advice,/Target MC balance unknown/);
+  assert.deepEqual(await positions(page),initial);
+});

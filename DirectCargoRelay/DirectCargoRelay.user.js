@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      1.0.0
+// @version      1.1.0
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -689,6 +689,11 @@
     return {load,total,over,cargoGap,fuelGap,mcGap,atRisk,confirmRisk:over,error:error || withdrawalError(a,qty,replace)};
   }
 
+  function capacityNotice(known,where) {
+    return known ? 'Check free space in the '+where+' with the recipient. The load may change.'
+      : 'Limits assume an empty '+where+'. Check free space with the recipient.';
+  }
+
   // Only warn about resources in the current order. Blocking errors and
   // receipt recovery messages remain visible even with an empty draft.
   function transferNotices(d,check) {
@@ -696,11 +701,7 @@
     const info=[], notes=[], spaces=[];
     if (check.load>0) spaces.push('cargo hold');
     if (qty[fuel]>0) spaces.push('fuel tank');
-    if (spaces.length) {
-      const where=spaces.join(' and ');
-      info.push(cap.known ? 'Check free space in the '+where+' with the recipient. The load may change.'
-        : 'Limits assume an empty '+where+'. Check free space with the recipient.');
-    }
+    if (spaces.length) info.push(capacityNotice(cap.known,spaces.join(' and ')));
     if (qty.megacredits+a.money>0 && !cap.mcKnown)
       notes.push('Target MC balance unknown. Check the available balance with the recipient.');
     if (qty.torpedoes>0 && !cap.blocked.torpedoes) {
@@ -710,7 +711,7 @@
         notes.push('Quantum Torpedoes: only the Federation can build them at a starbase. Use existing stock. The host may reject unauthorized purchases.');
     }
     if (a.keys.includes(fuel) && !a.s.neutronium && !qty[fuel] && check.total)
-      info.push('Warning! The relay ship needs fuel to transfer cargo.');
+      notes.unshift('Warning! The relay ship needs fuel to transfer cargo.');
     return {info,notes};
   }
 
@@ -902,7 +903,10 @@
     *{box-sizing:border-box}
     [hidden]{display:none!important}
     dialog,#notice{font:14px/1.4 "Segoe UI",sans-serif;color:#e5f1fc;font-variant-numeric:tabular-nums}
-    dialog{margin:auto;padding:0;width:min(860px,96vw);max-width:96vw;max-height:94dvh;
+    /* Anchor the top independently of the order, including before a target is selected. */
+    dialog{--top:max(3dvh,50dvh - 425px);position:fixed;inset:var(--top) 0 auto;margin:0 auto;
+      padding:0;width:min(860px,96vw);max-width:96vw;max-height:calc(97dvh - var(--top));
+      scrollbar-gutter:stable;overflow-anchor:none;
       background:#0b1826;border:1px solid #456581;border-radius:13px;box-shadow:0 12px 60px #010811c9;overflow:auto;overscroll-behavior:contain}
     dialog::backdrop{background:#010812ac}
     header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -921,8 +925,14 @@
     :focus-visible{outline:2px solid #6be4ed;outline-offset:1px}
     #notice{position:fixed;z-index:2147483600;box-shadow:0 2px 14px #000b}
     #notice{top:12%;left:50%;transform:translateX(-50%);background:#12354a;padding:12px 20px;border-radius:6px;border:1px solid #72dfeb;max-width:88vw;white-space:normal}
-    #stats{display:flex;flex-wrap:wrap;gap:10px 24px;margin:14px 0 4px;color:#74e4e6;font-weight:600}
-    #details{margin:4px 0 10px}
+    #stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));
+      gap:6px 12px;margin:14px 0 4px;color:#74e4e6;font-weight:600}
+    #stats span:empty{display:none}
+    #stats span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    /* One line on desktop. Reserve the wrapped height of the longest notice on narrow screens. */
+    #details{display:grid;margin:4px 0 10px}
+    #details span{grid-area:1/1}
+    #details .reserve{visibility:hidden}
     #relaySpace{color:#c0d8e9;font-size:13px;margin:0 0 10px}
     .row{display:grid;grid-template-columns:112px 74px 1fr 78px 1fr 47px;gap:7px;align-items:center;padding:7px 0;border-top:1px solid #243b50}
     .row > :nth-child(2){text-align:right;padding-right:4px}
@@ -956,34 +966,8 @@
     #apply{background:#64dce0;color:#062331;border-color:#64dce0;padding:8px 16px}
     #apply:enabled:hover{background:#b4faff}
     #status.error,#notice.error{color:#ffbf87}
-    #preferences{width:min(440px,94vw)}
-    #receiptManager{border-top:1px solid #29415b;margin-top:12px;padding-top:12px;font-size:13px}
-    #receiptManager summary{cursor:pointer;color:#88e8ee;font-weight:600;font-size:14px}
-    #receiptManager p{margin:8px 0}
-    #receiptList,#deleteSummary{max-height:190px;overflow:auto;background:#08121c;padding:0 10px;margin:9px 0;border-radius:6px}
-    #receiptManager strong{display:block;color:#b9dbe6;margin:10px 0 4px;overflow-wrap:anywhere}
-    #receiptList label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:32px}
-    #receiptList input{accent-color:#64dce0}
-    #deleteSummary div{margin-bottom:6px}
-    #deleteReview p,#receiptStatus{color:#ffcb84}
-    #confirmDelete{color:#ffe8de;border-color:#c56856;background:#732d28}
-    #preferences h3{margin:0 0 8px;font-size:15px;color:#dcf7ff}
-    #options{margin-top:16px;padding-top:12px;border-top:1px solid #29415b}
-    #options label,.custom{display:flex;align-items:center;gap:8px;cursor:pointer}
-    #options label{min-height:30px}
-    #options input{accent-color:#64dce0;margin:0}
-    #options input:not([type=number]){width:16px;height:16px;flex-shrink:0}
-    #options small{display:block;margin:10px 0}
     .fighterName{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
     .fighterBadge{display:inline-block;white-space:nowrap;background:#ffb75f;color:#3b2106;font-size:11px;letter-spacing:.7px;font-weight:700;border-radius:4px;padding:2px 6px}
-    #fighterBeta{color:#ffce90;background:#2c231b;border-left:3px solid #ffb75f;padding:8px 10px;font-size:13px;line-height:1.4}
-    #receiptList span,#deleteSummary div{white-space:pre-line;overflow-wrap:anywhere}
-    #fighterOptions{min-width:0;margin:5px 0 0 7px;border:none;border-left:2px solid #365774;padding:2px 0 2px 14px}
-    #fighterOptions:disabled{opacity:.52}
-    #fighterOptions:disabled label{cursor:default}
-    #reserveLabel{font-weight:600;margin:7px 0 3px}
-    #custom{width:74px;padding:4px 6px}
-    #custom:disabled{opacity:.55}
     #plan{font-size:13px;background:#102e3e;color:#a6f1ef;padding:8px 10px;border-radius:6px;white-space:pre-line;margin-top:8px}
     #advice{color:#ffcb84;font-size:13px;white-space:pre-line;margin-top:8px}
     .row.locked{cursor:help;margin:0 -10px;padding:10px;background:#101820;border-color:#303943;
@@ -1001,18 +985,6 @@
     #transferLegend span:last-child::before{background:var(--locked)}
     .row > span:first-child{overflow-wrap:anywhere}
     #target option:disabled{color:#b4bdc4}
-    #preferences header small{color:#7ed9f3;font-weight:600;letter-spacing:.4px}
-    #preferences h2{margin:2px 0 0}
-    #choices{display:grid;gap:8px}
-    #choices label{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #324a60;border-radius:7px;cursor:pointer;background:#08121c}
-    #choices input{margin:0;accent-color:var(--swatch);width:16px;height:16px;flex-shrink:0}
-    #choices svg{margin-left:auto;color:var(--swatch);flex-shrink:0}
-    #choices label:hover{background:#102438}
-    #choices label:has(:checked){border-color:var(--swatch);background:#112537}
-    #prefNote{color:#afc5d9;font-size:13px;margin:12px 0 16px}
-    #prefBottom{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-    #scriptVersion{color:#a7bfd4;font-size:12px;overflow-wrap:anywhere}
-    #done{display:block;margin-left:auto;padding:7px 20px;background:#64dce0;color:#062331;border-color:#64dce0}
     @media(max-width:820px){
       .row{grid-template-columns:1fr 1fr 85px 54px;gap:5px}
       .step{grid-column:span 2;grid-row:2}
@@ -1027,6 +999,37 @@
       footer{gap:6px} #status{min-width:100%} #apply{flex:1}
     }`;
 
+  // Let the dashboard style the pane and heading. Keep form controls and IDs
+  // isolated from the client's settings page and other add-ons.
+  const settingsCss = `
+    :host{display:block;color-scheme:dark;line-height:1.45}
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    h3,summary{font-size:1em;font-weight:600;margin:0 0 8px}
+    #choices{display:flex;flex-wrap:wrap;gap:8px 26px}
+    label,.custom{display:flex;align-items:center;gap:8px;min-height:30px}
+    label,summary,button:enabled{cursor:pointer}
+    input,button{font:inherit}
+    input:not([type=number]){margin:0;width:16px;height:16px;flex-shrink:0}
+    #choices input{accent-color:var(--swatch)}
+    #choices svg{color:var(--swatch);flex-shrink:0}
+    #options,#receiptManager{margin-top:16px;padding-top:12px;border-top:1px solid #8099aa66}
+    small,#prefNote,#receiptManager p{display:block;font-size:.92em;margin:10px 0;opacity:.9}
+    .fighterBadge{background:#ffb75f;color:#3b2106;font-size:11px;font-weight:700;border-radius:4px;padding:2px 6px}
+    #fighterBeta{color:#ffce90;border-left:3px solid #ffb75f;padding:6px 10px;margin:6px 0}
+    #fighterOptions{min-width:0;margin:5px 0 0 7px;border:none;border-left:2px solid #8099aa66;padding:2px 0 2px 14px}
+    #fighterOptions:disabled,#custom:disabled{opacity:.55}
+    #fighterOptions:disabled label{cursor:default}
+    #reserveLabel{font-weight:600;margin:7px 0 3px}
+    #custom{width:74px;padding:4px 6px}
+    #receiptList,#deleteSummary{max-height:190px;overflow:auto;margin:9px 0}
+    #receiptManager strong{display:block;margin:10px 0 4px;overflow-wrap:anywhere}
+    #receiptList span,#deleteSummary div{white-space:pre-line;overflow-wrap:anywhere}
+    #deleteSummary div{margin-bottom:6px}
+    #deleteReview p,#receiptStatus{color:#ffcb84}
+    #confirmDelete{color:#ffe8de;border-color:#c56856;background:#732d28}
+    #scriptVersion{font-size:.85em;opacity:.75;overflow-wrap:anywhere}`;
+
   function install(g) {
     if (document.getElementById(ID)) return;
     const host = document.createElement('div');
@@ -1040,6 +1043,7 @@
         </svg>
       </template>
       <dialog aria-labelledby="title" lang="en">
+      <div id="sheet">
         <header><div><h2 id="title">Darian’s Direct Cargo Relay</h2><div id="context"></div></div>
         <button id="close" aria-label="Close">✕</button></header>
         <main>
@@ -1048,7 +1052,11 @@
           <p id="orderNote" hidden></p>
           <section id="editor" hidden>
             <div id="stats"><span id="hold"></span><span id="tank"></span><span id="mc"></span></div>
-            <div id="details"></div>
+            <div id="details">
+              <span class="reserve" aria-hidden="true">${capacityNotice(true,'cargo hold and fuel tank')}</span>
+              <span class="reserve" aria-hidden="true">${capacityNotice(false,'cargo hold and fuel tank')}</span>
+              <span id="capacityNote"></span>
+            </div>
             <div id="relaySpace"></div>
             <div class="row head"><span>Resource</span><span>Available</span><small>Reduce</small><small>Amount</small><small>Send to ship</small><small>Fill</small></div>
             <div id="rows"></div>
@@ -1064,10 +1072,18 @@
         </main>
         <footer><button type="button" id="clear" disabled>Clear draft</button><span id="status" role="status"></span><button id="reset">Reset</button>
         <button id="cancel">Close</button><button id="apply" disabled>Apply</button></footer>
+      </div>
       </dialog>`;
     document.body.append(host);
     const $ = sel => root.querySelector(sel);
     const dialog = $('dialog'), target = $('#target'), rows = $('#rows');
+    // When the user has scrolled down, removing a warning must not clamp
+    // scrollTop. Release the extra space as the user scrolls back up.
+    const sheet = $('#sheet');
+    function preserveScroll() {
+      sheet.style.minHeight = dialog.scrollTop>0 ? Math.ceil(dialog.scrollTop+dialog.clientHeight)+'px' : '';
+    }
+    dialog.onscroll=preserveScroll;
     const start = document.createElement('button');
     start.type = 'button';
     start.id = 'dcr-transfer-button';
@@ -1093,14 +1109,18 @@
     try { selected = validColor(localStorage.getItem(colorKey)); }
     catch { storageAvailable = false; }
 
-    const prefs = document.createElement('dialog');
-    prefs.id = 'preferences';
-    prefs.lang = 'en';
-    prefs.setAttribute('aria-labelledby','prefTitle');
-    prefs.innerHTML = `
-      <header><div><small>DirectCargoRelay</small><h2 id="prefTitle">Settings</h2></div>
-        <button type="button" aria-label="Close settings">✕</button></header>
-      <main>
+    const pane = document.createElement('div');
+    pane.id = 'dcr-settings-pane';
+    pane.className = 'DashPane';
+    pane.lang = 'en';
+    const heading = document.createElement('h2');
+    heading.textContent = 'Darian’s Direct Cargo Relay';
+    heading.tabIndex = -1;
+    const formHost = document.createElement('div');
+    pane.append(heading,formHost);
+    const prefs = formHost.attachShadow({mode:'open'});
+    const pref = sel => prefs.querySelector(sel);
+    prefs.innerHTML = `<style>${settingsCss}</style>
         <h3 id="colorTitle">Icon color</h3>
         <div id="choices" role="radiogroup" aria-labelledby="colorTitle"></div>
         <section id="options">
@@ -1139,16 +1159,11 @@
           <p id="receiptStatus" role="status"></p>
         </details>
         <p id="prefNote" role="status"></p>
-        <div id="prefBottom">
-          <small id="scriptVersion"></small>
-          <button type="button" id="done">Done</button>
-        </div>
-      </main>`;
-    root.append(prefs);
+        <small id="scriptVersion"></small>`;
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    $('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.0.0');
-    const choices = $('#choices');
+    pref('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.1.0');
+    const choices = pref('#choices');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');
       row.style.setProperty('--swatch',color);
@@ -1161,7 +1176,7 @@
         </svg>`;
       choices.append(row);
     }
-    const note = $('#prefNote');
+    const note = pref('#prefNote');
     function nativeColor(unload) {
       if (!unload || unload.matches(':hover')) return;
       const color = getComputedStyle(unload.querySelector('.fa-globe-americas') || unload).color;
@@ -1194,16 +1209,16 @@
       reflectPreference();
     };
     const renderOptions = () => {
-      for (const k of switches) $('#'+k).checked = options[k];
-      $('#fighterOptions').disabled = !options.fighters;
-      $('#fighterBeta').hidden = !options.fighters;
-      $('#options [value='+options.reserve+']').checked = true;
-      $('#custom').disabled = !options.fighters || options.reserve!=='custom';
-      $('#custom').value = options.custom;
-      $('#privacy').hidden = !(options.fighters && options.purchase);
+      for (const k of switches) pref('#'+k).checked = options[k];
+      pref('#fighterOptions').disabled = !options.fighters;
+      pref('#fighterBeta').hidden = !options.fighters;
+      pref('#options [value='+options.reserve+']').checked = true;
+      pref('#custom').disabled = !options.fighters || options.reserve!=='custom';
+      pref('#custom').value = options.custom;
+      pref('#privacy').hidden = !(options.fighters && options.purchase);
     };
     renderOptions();
-    $('#options').onchange = e => {
+    pref('#options').onchange = e => {
       const field = e.target;
       if (field.name==='reserve') options.reserve=field.value;
       else if (field.id==='custom') {
@@ -1223,8 +1238,8 @@
       selected = validColor(event.newValue);
       reflectPreference();
     });
-    const cleanup=$('#receiptManager'), list=$('#receiptList'), review=$('#reviewDelete');
-    const deletion=$('#deleteReview'), result=$('#receiptStatus');
+    const cleanup=pref('#receiptManager'), list=pref('#receiptList'), review=pref('#reviewDelete');
+    const deletion=pref('#deleteReview'), result=pref('#receiptStatus');
     let groups=[], selection=[], deleting=false;
     function showReceipts(message='') {
       if (deleting) return;
@@ -1256,7 +1271,7 @@
       selection=groups.map(group=>({...group,rows:group.rows.filter(row=>row.check.checked)}))
         .filter(group=>group.rows.length);
       if (!selection.length) return;
-      const summary=$('#deleteSummary');
+      const summary=pref('#deleteSummary');
       summary.replaceChildren();
       for (const group of selection) {
         make('strong',group.name,summary);
@@ -1265,37 +1280,58 @@
       result.textContent='';
       list.hidden=review.hidden=true;
       deletion.hidden=false;
-      $('#keepReceipts').focus();
+      pref('#keepReceipts').focus();
     };
-    $('#keepReceipts').onclick=()=>{
+    pref('#keepReceipts').onclick=()=>{
       selection=[];
       deletion.hidden=true;
       list.hidden=review.hidden=false;
       review.focus();
     };
-    $('#confirmDelete').onclick=async()=>{
+    pref('#confirmDelete').onclick=async()=>{
       if (deleting || !selection.length) return;
       deleting=true;
-      $('#confirmDelete').disabled=$('#keepReceipts').disabled=true;
+      pref('#confirmDelete').disabled=pref('#keepReceipts').disabled=true;
       const {removed,skipped}=await deleteReceipts(selection);
       deleting=false;
-      $('#confirmDelete').disabled=$('#keepReceipts').disabled=false;
+      pref('#confirmDelete').disabled=pref('#keepReceipts').disabled=false;
       showReceipts('Deleted '+removed+(removed===1 ? ' record.' : ' records.')+(skipped ?
         ' Kept '+skipped+' because the data changed, was busy or could not be accessed.' : ''));
     };
-    for (const btn of prefs.querySelectorAll('header button,#done')) btn.onclick=()=>prefs.close();
 
     function openPreferences(e) {
       e.preventDefault();
       e.stopPropagation();
-      if (prefs.open || dialog.open) return;
+      if (dialog.open) return;
+      const compact = entry.classList.contains('dcr-compact');
+      const content = document.getElementById('DashboardContent');
+      if (compact && pane.isConnected) { pane.remove(); return; }
+      if (!compact && !content) {
+        notice('DCR · Dashboard unavailable. Reopen the dashboard and try again.',true);
+        return;
+      }
       cleanup.open=false;
       selection=[];
       deletion.hidden=true;
       list.replaceChildren();
       reflectPreference();
-      prefs.showModal();
-      choices.querySelector(':checked').focus();
+      if (compact) {
+        // Keep the overview shortcut available when the sidebar is hidden.
+        entry.after(pane);
+      } else {
+        const container = g.dash?.content;
+        if (container?.[0]===content && typeof container.empty==='function' && typeof container.children==='function') {
+          // Follow the client's normal pane replacement and jQuery cleanup.
+          container.empty();
+          content.append(pane);
+          g.dash.pane = container.children('#dcr-settings-pane');
+        } else {
+          content.replaceChildren(pane);
+        }
+        content.scrollTop=0;
+      }
+      pane.scrollTop=0;
+      heading.focus({preventScroll:true});
     }
     // The two desktop layouts share one sidebar. Match Game Settings
     // specifically: the separate Settings item uses the sliders icon.
@@ -1305,7 +1341,6 @@
     entry.lang = 'en';
     entry.title = 'DCR Settings';
     entry.setAttribute('aria-label',entry.title);
-    entry.setAttribute('aria-haspopup','dialog');
     entry.innerHTML = '<span class="dcr-mark" aria-hidden="true">'+relayIcon+'</span>' +
       '<span class="dashboard-link-label">DCR Settings</span>' +
       '<span aria-hidden="true" class="dashboard-link-arrow"> »</span>';
@@ -1340,6 +1375,13 @@
 
     const styles = document.createElement('style');
     styles.textContent = `
+      #dcr-settings-pane.DashPane {
+        box-sizing:border-box;width:100%;height:100%;overflow:auto;min-width:0;
+        padding:12px 20px 24px;text-align:left;white-space:normal;
+      }
+      #dcr-settings-pane > h2 {margin:0 0 16px}
+      .dcr-compact + #dcr-settings-pane.DashPane {height:auto;flex-basis:100%}
+      #DashboardMenu:has(+ #DashboardContent #dcr-settings-pane) #dcr-settings {font-weight:bold}
       #dcr-settings.dashboard-link {white-space:nowrap}
       #dcr-settings.dcr-compact {
         display:flex;align-items:center;gap:7px;align-self:flex-start;clear:both;
@@ -1441,8 +1483,7 @@
       const {a,qty}=d;
       const lines=[];
       const {info,notes}=transferNotices(d,check);
-      $('#details').hidden=!info.length;
-      $('#details').textContent=info.join(' ');
+      $('#capacityNote').textContent=info.join(' ');
       if (a.records) {
         const {purchased,delta,stock}=allocation(a,qty);
         const receipts=a.records;
@@ -1500,6 +1541,7 @@
     function refresh() {
       const d = current;
       if (paused || !d) return;
+      preserveScroll();
       const {a,cap,qty,replace} = d;
       const check = inspect(d);
       const {load,confirmRisk,error,total} = check;
@@ -1516,6 +1558,7 @@
       $('#hold').textContent = 'Cargo ' + show(load) + ' / ' + fmt(Math.max(0,cap.room)) + ' KT';
       $('#tank').textContent = a.keys.includes(fuel) ? 'Fuel ' + show(qty[fuel]) + ' / ' + fmt(Math.max(0,cap.fuelRoom)) + ' KT' : '';
       $('#mc').textContent = a.keys.includes('megacredits') ? 'MC '+show(qty.megacredits)+' / '+fmt(cap.mcRoom) : '';
+      for (const stat of $('#stats').children) stat.title=stat.textContent;
       showPlan(d,check);
       $('#prompt').hidden = !replace || a.hasExtras || !!(a.before.fighters && fighterProtection(a));
       showRisk(d,check);
@@ -1611,7 +1654,7 @@
     function open() {
       try {
         const c = context(client());
-        if (!c || busy || dialog.open || prefs.open) return;
+        if (!c || busy || dialog.open) return;
         requireConfirmedTurn(c);
         base = snapshot(c);
         $('#localMode').hidden = !base.local;
@@ -1655,7 +1698,8 @@
           base.pending && base.type===2 && c.targets.some(t=>t.id===base.tid) ? String(base.tid) : '';
         choose();
         dialog.showModal();
-        target.focus();
+        dialog.scrollTop=0;
+        target.focus({preventScroll:true});
       } catch (e) { notice('DCR · '+e.message,true); }
     }
     function lockDraft(lock) {
@@ -1680,6 +1724,7 @@
     }
     function close() {
       if (dialog.open) dialog.close();
+      sheet.style.minHeight='';
       lockDraft(false);
       current = base = fields = null;
       schedule();
@@ -1737,7 +1782,7 @@
     $('#close').onclick=$('#cancel').onclick=close;
     dialog.oncancel=e=>{e.preventDefault();close();};
     for (const type of ['keydown','keyup','keypress','mousedown','mouseup','pointerdown','pointerup','click','touchstart','touchend','wheel'])
-      root.addEventListener(type,e=>e.stopPropagation());
+      for (const scope of [root,prefs]) scope.addEventListener(type,e=>e.stopPropagation());
     // The entire native footer is also a close button. Don't let it see our click.
     for (const type of ['mousedown','mouseup','pointerdown','pointerup','touchstart','touchend','keydown','keyup','keypress'])
       start.addEventListener(type,e=>e.stopPropagation());
