@@ -63,7 +63,44 @@ async function positions(page) {
   }));
 }
 
-for (const [width,height] of [[1920,1080],[1366,768],[1024,680],[800,900]]) {
+test('step buttons share width and font size through resizing, including locked rows',async t=>{
+  const page=await openDemo(t);
+  await page.locator('#dcr-settings').click();
+  await page.locator('#torpedoes').check();
+  await page.locator('#overview').click();
+  await page.locator('#dcr-transfer-button').click();
+  assert.ok(await page.locator('#rows .locked').count());
+  for(const width of [1280,821,820,550,500,441,440,420,400,390,360,320,500,1280]) {
+    await page.setViewportSize({width,height:800});
+    const rows=await page.locator('#rows .row').evaluateAll(nodes=>nodes.map(row=>{
+      const buttons=[...row.querySelectorAll('.step button')];
+      const rects=buttons.map(b=>b.getBoundingClientRect());
+      const size=buttons.map(b=>parseFloat(getComputedStyle(b).fontSize));
+      const available=row.clientWidth-parseFloat(getComputedStyle(row).paddingInlineStart)*2;
+      return {
+        available, count:buttons.length, stacked:rects[4].top>rects[0].top,
+        widths:rects.map(r=>r.width),heights:rects.map(r=>r.height),size,
+        clipped:buttons.some(b=>b.scrollWidth>b.clientWidth),
+        overlap:rects.some((r,i)=>i && rects[i-1].bottom>r.top && rects[i-1].right>r.left)
+      };
+    }));
+    for(const row of rows) {
+      const message=width+' px viewport';
+      assert.equal(row.count,8);
+      assert.ok(Math.max(...row.widths)-Math.min(...row.widths)<0.1,message);
+      assert.equal(new Set(row.size).size,1,message);
+      assert.ok(row.size[0]>=11 && row.size[0]<=13,message);
+      assert.ok(row.heights.every(h=>Math.abs(h-34)<0.5),message);
+      assert.equal(row.clipped,false,message);
+      assert.equal(row.overlap,false,message);
+      assert.equal(row.stacked,row.available<344,message);
+      if(width===420) assert.ok(row.size[0]>11 && row.size[0]<13,message);
+      if(width>=500) assert.equal(row.size[0],13,message);
+    }
+  }
+});
+
+for (const [width,height] of [[1920,1080],[1366,768],[1024,680],[800,900],[520,800],[400,800],[320,800]]) {
   test(width+'x'+height+' step and Max buttons stay put through warnings and clearing',async t=>{
     const page=await openDemo(t,width,height);
     await page.selectOption('#example','unknown');

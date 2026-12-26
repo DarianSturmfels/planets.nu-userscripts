@@ -987,14 +987,23 @@
     #target option:disabled{color:#b4bdc4}
     @media(max-width:820px){
       .row{grid-template-columns:1fr 1fr 85px 54px;gap:5px}
-      .step{grid-column:span 2;grid-row:2}
+      /* Share the whole row equally, independent of the Amount and Fill columns. */
+      #rows{container-type:inline-size}
+      .step{grid-column:1/-1;grid-row:2;justify-self:start;width:calc(50% - 3px);container-type:inline-size}
+      .step.plus{justify-self:end}
+      .step button{font-size:clamp(11px,6.5cqi,13px);line-height:18px}
+      /* Allow 40 px per button plus gaps before splitting the two groups. */
+      @container (width < 344px){
+        .step{width:100%}
+        .step.plus{grid-row:3}
+      }
       .head small:nth-child(3),.head small:nth-child(5){display:none}
       main,header,footer{padding:10px}
       .row button{padding:7px 1px}
     }
     @media(max-width:440px){
       .row{grid-template-columns:1.15fr .9fr 70px 41px;font-size:12px}
-      .row button{font-size:11px}
+      .max-wrap button{font-size:11px}
       .row .step{gap:2px}
       footer{gap:6px} #status{min-width:100%} #apply{flex:1}
     }`;
