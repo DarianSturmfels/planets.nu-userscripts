@@ -716,6 +716,22 @@ test('notices follow the actual order, including edits and clearing all quantiti
   assert.equal(transferNotices(visible,inspect(visible)).notes.length,0);
 });
 
+test('only capacity advice occupies the reserved line when the relay has no fuel',()=>{
+  const {s,order,inspect,transferNotices}=setup();
+  s.neutronium=0;
+  const d=order(0);
+  const notices=()=>transferNotices(d,inspect(d));
+  assert.equal(notices().info.length+notices().notes.length,0);
+  d.qty.duranium=800;
+  assert.equal(notices().info.length,1);
+  assert.match(notices().info[0],/empty cargo hold/);
+  assert.match(notices().notes[0],/relay ship needs fuel/);
+  d.qty.neutronium=1;
+  assert.equal(notices().info.length,1);
+  assert.match(notices().info[0],/cargo hold and fuel tank/);
+  assert.equal(notices().notes.length,0);
+});
+
 test('Quantum notice requires a positive amount and a non-Federation player',()=>{
   const {s,t,g,edit,inspect,transferNotices}=advanced('torpedoes');
   s.torpedoid=t.torpedoid=11;

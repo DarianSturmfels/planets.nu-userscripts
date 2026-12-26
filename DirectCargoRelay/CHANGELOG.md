@@ -1,5 +1,12 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 1.1.0
+
+- Open DCR Settings directly in the Classic or Modern dashboard. Keep automatic saving, the version and fighter receipt management on the page.
+- Anchor the transfer dialog 10 pixels from the top of the viewport and leave 10 pixels at the bottom when it reaches its maximum height. Keep the step and Max buttons in place as amounts change. Reserve space for capacity advice and show the relay fuel warning below the rows.
+- Give minus and plus buttons equal widths in narrow windows. Scale their labels together and stack the groups when there is too little space for one line.
+- Update the offline demo, guide and tests. Transfer rules, confirmations and saving are unchanged.
+
 ## 1.0.0
 
 First stable release of Darian’s Direct Cargo Relay. This release combines both release candidates. The transfer and save logic is unchanged from RC2.
