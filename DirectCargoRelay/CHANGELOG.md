@@ -3,7 +3,7 @@
 ## 1.1.0
 
 - Open DCR Settings directly in the Classic or Modern dashboard. Keep automatic saving, the version and fighter receipt management on the page.
-- Keep the top of the transfer dialog and the step and Max buttons in place as amounts change. Reserve space for capacity advice and show the relay fuel warning below the rows.
+- Anchor the transfer dialog 10 pixels from the top of the viewport and leave 10 pixels at the bottom when it reaches its maximum height. Keep the step and Max buttons in place as amounts change. Reserve space for capacity advice and show the relay fuel warning below the rows.
 - Update the offline demo, guide and tests. Transfer rules, confirmations and saving are unchanged.
 
 ## 1.0.0

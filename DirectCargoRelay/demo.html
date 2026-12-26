@@ -1218,8 +1218,8 @@ reset();
     [hidden]{display:none!important}
     dialog,#notice{font:14px/1.4 "Segoe UI",sans-serif;color:#e5f1fc;font-variant-numeric:tabular-nums}
     /* Anchor the top independently of the order, including before a target is selected. */
-    dialog{--top:max(3dvh,50dvh - 425px);position:fixed;inset:var(--top) 0 auto;margin:0 auto;
-      padding:0;width:min(860px,96vw);max-width:96vw;max-height:calc(97dvh - var(--top));
+    dialog{position:fixed;inset:10px 0 auto;margin:0 auto;
+      padding:0;width:min(860px,96vw);max-width:96vw;max-height:calc(100dvh - 20px);
       scrollbar-gutter:stable;overflow-anchor:none;
       background:#0b1826;border:1px solid #456581;border-radius:13px;box-shadow:0 12px 60px #010811c9;overflow:auto;overscroll-behavior:contain}
     dialog::backdrop{background:#010812ac}

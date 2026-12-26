@@ -36,7 +36,7 @@ Install the script with a userscript manager such as Tampermonkey and reload [Pl
 3. Choose the target ship. Enter whole numbers, use the 1, 10, 100 and 1,000 step buttons, or click **Max** for a resource.
 4. Check the target limits and **Free on relay**. If prompted, reduce the amounts or tick **I accept the risk of loss**. In a live turn, click **Apply** to save the order through the game client. In a simulation, click **Apply locally**.
 
-For repeated clicks, keep the pointer on the same step button. The line above the rows is reserved for capacity advice. As amounts change, warnings and actions below the rows can move down or up. On shorter screens, scroll down to review all warnings before applying the order.
+For repeated clicks, keep the pointer on the same step button. The dialog opens 10 pixels below the top of the browser’s content area and can grow to within 10 pixels of the bottom. The line above the rows is reserved for capacity advice. As amounts change, warnings and actions below the rows can move down or up. On shorter screens, scroll down to review all warnings before applying the order.
 
 Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans are available where the game supports them. Enable the other resources separately in Settings. If your game client lacks a required function for an optional resource, its row names the missing function. Other supported resources remain available.
 

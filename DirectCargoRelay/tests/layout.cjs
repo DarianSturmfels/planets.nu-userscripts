@@ -70,6 +70,7 @@ for (const [width,height] of [[1920,1080],[1366,768],[1024,680],[800,900]]) {
     await page.locator('#dcr-transfer-button').click();
     const before=await positions(page);
     assert.equal(before.length,1+6*9);
+    assert.equal(before[0][1],10);
     const button=page.getByRole('button',{name:'Duranium +100',exact:true});
     const {x,y,width:w,height:h}=await button.boundingBox();
     for(let i=1;i<=13;i++) {
@@ -87,6 +88,36 @@ for (const [width,height] of [[1920,1080],[1366,768],[1024,680],[800,900]]) {
     assert.deepEqual(await positions(page),before);
   });
 }
+
+test('the dialog uses all but 10 px at each edge before it needs to scroll',async t=>{
+  const page=await openDemo(t,1280,1440);
+  await page.selectOption('#example','unknown');
+  await page.locator('#dcr-transfer-button').click();
+  await page.locator('[data-key=duranium]').fill('1300');
+  await page.locator('[data-key=neutronium]').fill('123');
+  const dialog=page.locator('dialog[open]');
+  const overflowing=()=>dialog.evaluate(node=>node.scrollHeight>node.clientHeight);
+  const natural=await dialog.boundingBox();
+  assert.equal(natural.y,10);
+  const center=()=>page.evaluate(()=>document.documentElement.clientWidth/2);
+  assert.equal(natural.x+natural.width/2,await center());
+  assert.equal(await overflowing(),false);
+
+  // The full warning and footer fit with just the two margins left over.
+  await page.setViewportSize({width:1280,height:Math.ceil(natural.height)+20});
+  const fit=await dialog.boundingBox();
+  assert.equal(fit.y,10);
+  assert.equal(fit.height,natural.height);
+  // Resizing can add a page scrollbar behind the modal.
+  assert.equal(fit.x+fit.width/2,await center());
+  assert.equal(await overflowing(),false);
+
+  await page.setViewportSize({width:1280,height:680});
+  const short=await dialog.boundingBox();
+  assert.equal(short.y,10);
+  assert.equal(short.y+short.height,670);
+  assert.equal(await overflowing(),true);
+});
 
 test('removing a warning at the bottom of a scrolled dialog keeps the clicked row in place',async t=>{
   const page=await openDemo(t,1280,660);
