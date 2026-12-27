@@ -31,6 +31,8 @@ for (const layout of ['classic','modern']) {
     assert.equal(await page.locator('dialog[open]').count(),0);
     assert.ok(await pane.isVisible());
     assert.match(await pane.locator('#scriptVersion').innerText(),/Version \d+\.\d+\.\d+/);
+    assert.ok(await pane.getByRole('radio',{name:'Centered'}).isChecked());
+    await pane.getByRole('radio',{name:'Next to ship panel'}).check();
     await pane.locator('[value=cyan]').check();
     await pane.locator('#fighters').check();
     await pane.locator('#purchase').check();
@@ -45,16 +47,104 @@ for (const layout of ['classic','modern']) {
     for (const selector of ['[value=cyan]','#fighters','#purchase','[value=custom]'])
       assert.ok(await pane.locator(selector).isChecked());
     assert.equal(await pane.locator('#custom').inputValue(),'40');
+    assert.ok(await pane.getByRole('radio',{name:'Next to ship panel'}).isChecked());
     assert.equal(await pane.locator('#receiptManager[open]').count(),0);
     await page.locator('#overview').click();
     await page.selectOption('#example','fighter');
     await page.locator('#dcr-transfer-button').click();
+    await checkAlignment(page,true);
     const initial=await positions(page);
     await page.locator('[data-key=fighters]').fill('100');
     assert.deepEqual(await positions(page),initial);
     assert.match(await page.locator('#plan').innerText(),/Purchased 80/);
   });
 }
+
+async function openBesideShip(page) {
+  await page.locator('#dcr-settings').click();
+  await page.getByRole('radio',{name:'Next to ship panel'}).check();
+  await page.locator('#overview').click();
+  await page.locator('#dcr-transfer-button').click();
+}
+
+async function checkAlignment(page,beside) {
+  const dialog=page.locator('dialog[open]');
+  await page.waitForFunction(expected=>{
+    const modal=document.getElementById('darian-direct-cargo-relay').shadowRoot.querySelector('dialog[open]');
+    const box=modal?.getBoundingClientRect();
+    const right=document.getElementById('LeftContent').getBoundingClientRect().right;
+    return expected ? box?.top===0 && Math.abs(box.left-right)<0.1 :
+      box?.top===10 && Math.abs(box.left+box.width/2-document.documentElement.clientWidth/2)<0.1;
+  },beside);
+  const box=await dialog.boundingBox();
+  assert.equal(box.width,860);
+  assert.ok(box.y+box.height<=page.viewportSize().height-10);
+}
+
+test('the last available pixel determines alignment without changing the order or preference',async t=>{
+  const page=await openDemo(t,1440,720);
+  await openBesideShip(page);
+  await checkAlignment(page,true);
+  const initial=await positions(page);
+  const amount=page.locator('[data-key=duranium]');
+  await amount.fill('1300');
+  assert.ok(await page.locator('#confirmRisk').isVisible());
+  assert.deepEqual(await positions(page),initial);
+  const scrollbar=await page.evaluate(()=>innerWidth-document.documentElement.clientWidth);
+  const exact=400+860+scrollbar;
+  for (const width of [exact,exact-1,1024,exact,1920]) {
+    await page.setViewportSize({width,height:720});
+    await checkAlignment(page,width>=exact);
+    assert.equal(await amount.inputValue(),'1300');
+    assert.ok(await page.locator('#confirmRisk').isVisible());
+  }
+  await page.locator('#close').click();
+  await page.locator('#dcr-settings').click();
+  assert.ok(await page.getByRole('radio',{name:'Next to ship panel'}).isChecked());
+  await page.getByRole('radio',{name:'Centered'}).check();
+  await page.locator('#overview').click();
+  await page.locator('#dcr-transfer-button').click();
+  await checkAlignment(page,false);
+});
+
+test('scaling the ship panel, hiding it and rotating the viewport use the visible panel edge',async t=>{
+  const page=await openDemo(t,1440,900);
+  await openBesideShip(page);
+  for(const scale of [1.25,1.5,0.875,1]) {
+    await page.evaluate(factor=>{
+      document.getElementById('LeftContent').style.transform='scale('+factor+')';
+      window.dispatchEvent(new Event('vgap:scalechange'));
+    },scale);
+    await checkAlignment(page,scale!==1.5);
+  }
+  await page.evaluate(()=>{ document.getElementById('LeftContent').style.display='none'; });
+  await checkAlignment(page,false);
+  await page.evaluate(()=>{ document.getElementById('LeftContent').style.display=''; });
+  await checkAlignment(page,true);
+  await page.setViewportSize({width:1440,height:1500});
+  await checkAlignment(page,false);
+  await page.setViewportSize({width:1440,height:900});
+  await checkAlignment(page,true);
+});
+
+test('position options wrap in a narrow dashboard and remain independent of transfer options',async t=>{
+  const page=await openDemo(t,1440,900);
+  await page.locator('#dcr-settings').click();
+  const group=page.getByRole('radiogroup',{name:'Transfer dialog position'});
+  const centered=group.getByRole('radio',{name:'Centered'});
+  const beside=group.getByRole('radio',{name:'Next to ship panel'});
+  assert.ok(await centered.isChecked());
+  assert.equal((await centered.boundingBox()).y,(await beside.boundingBox()).y);
+  assert.ok((await group.boundingBox()).y>(await page.locator('#choices').boundingBox()).y);
+  await page.locator('#megacredits').check();
+  const stored=()=>page.evaluate(()=>Array.from(samples.entries()));
+  const before=await stored();
+  await page.setViewportSize({width:320,height:800});
+  assert.ok((await beside.boundingBox()).y>(await centered.boundingBox()).y);
+  await beside.check();
+  assert.deepEqual(await stored(),[...before,['darian-direct-cargo-relay.dialogPosition','ship']]);
+  assert.ok(await page.locator('#megacredits').isChecked());
+});
 
 async function positions(page) {
   return page.locator('dialog[open], #rows button').evaluateAll(nodes=>nodes.map(node=>{

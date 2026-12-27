@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      1.1.0
+// @version      1.2.0
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -898,6 +898,7 @@
     } catch (e) { console.warn('DCR: Reopen the ship screen',e); }
   }
 
+  const dialogWidth = 860;
   const css = `
     :host{all:initial;color-scheme:dark}
     *{box-sizing:border-box}
@@ -905,9 +906,11 @@
     dialog,#notice{font:14px/1.4 "Segoe UI",sans-serif;color:#e5f1fc;font-variant-numeric:tabular-nums}
     /* Anchor the top independently of the order, including before a target is selected. */
     dialog{position:fixed;inset:10px 0 auto;margin:0 auto;
-      padding:0;width:min(860px,96vw);max-width:96vw;max-height:calc(100dvh - 20px);
+      padding:0;width:min(${dialogWidth}px,96vw);max-width:96vw;max-height:calc(100dvh - 20px);
       scrollbar-gutter:stable;overflow-anchor:none;
       background:#0b1826;border:1px solid #456581;border-radius:13px;box-shadow:0 12px 60px #010811c9;overflow:auto;overscroll-behavior:contain}
+    dialog.beside-ship{inset:0 auto auto var(--ship-edge);margin:0;max-height:calc(100dvh - 10px);
+      border-radius:0 0 13px 0}
     dialog::backdrop{background:#010812ac}
     header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
     header,footer{padding:14px 20px;background:#102438}
@@ -1015,7 +1018,8 @@
     *{box-sizing:border-box}
     [hidden]{display:none!important}
     h3,summary{font-size:1em;font-weight:600;margin:0 0 8px}
-    #choices{display:flex;flex-wrap:wrap;gap:8px 26px}
+    #choices,#positions{display:flex;flex-wrap:wrap;gap:8px 26px}
+    #positionTitle{margin-top:16px}
     label,.custom{display:flex;align-items:center;gap:8px;min-height:30px}
     label,summary,button:enabled{cursor:pointer}
     input,button{font:inherit}
@@ -1105,8 +1109,10 @@
     const relayIcon = '<i aria-hidden="true" class="fas fa-long-arrow-alt-up"></i>' +
       '<i aria-hidden="true" class="fas fa-globe-americas"></i>';
     start.innerHTML = relayIcon;
-    // Keep the existing browser-wide icon choice across upgrades.
+    // Layout preferences are independent of the order snapshot and transfer options.
     const colorKey = ID + '.iconColor';
+    const positionKey = ID + '.dialogPosition';
+    const validPosition = value => value==='ship' ? 'ship' : 'centered';
     const palette = new Map([
       ['lime', ['Lime', '#dbff87']],
       ['cyan', ['Cyan', '#00ffff']],
@@ -1114,8 +1120,11 @@
     ]);
     const defaultColor = 'lime';
     const validColor = key => palette.has(key) ? key : defaultColor;
-    let selected = defaultColor, storageAvailable = true;
-    try { selected = validColor(localStorage.getItem(colorKey)); }
+    let selected = defaultColor, position = 'centered', storageAvailable = true;
+    try {
+      selected = validColor(localStorage.getItem(colorKey));
+      position = validPosition(localStorage.getItem(positionKey));
+    }
     catch { storageAvailable = false; }
 
     const pane = document.createElement('div');
@@ -1132,6 +1141,11 @@
     prefs.innerHTML = `<style>${settingsCss}</style>
         <h3 id="colorTitle">Icon color</h3>
         <div id="choices" role="radiogroup" aria-labelledby="colorTitle"></div>
+        <h3 id="positionTitle">Transfer dialog position</h3>
+        <div id="positions" role="radiogroup" aria-labelledby="positionTitle">
+          <label><input type="radio" name="dialog-position" value="centered"> Centered</label>
+          <label><input type="radio" name="dialog-position" value="ship"> Next to ship panel</label>
+        </div>
         <section id="options">
           <h3>Additional transfer options</h3>
           <label><input type="checkbox" id="megacredits"> Enable MegaCredits transfers</label>
@@ -1171,8 +1185,9 @@
         <small id="scriptVersion"></small>`;
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    pref('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.1.0');
+    pref('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.2.0');
     const choices = pref('#choices');
+    const positions = pref('#positions');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');
       row.style.setProperty('--swatch',color);
@@ -1207,15 +1222,23 @@
       nativeColor(document.getElementById('unallbottom'));
       paintIcon();
       choices.querySelector('[value='+selected+']').checked = true;
+      positions.querySelector('[value='+position+']').checked = true;
       note.textContent = storageAvailable
         ? 'Changes are saved automatically for all games in this browser.'
         : 'Storage unavailable. This choice lasts until you reload the page.';
     }
-    choices.onchange = event => {
-      selected = validColor(event.target.value);
-      try { localStorage.setItem(colorKey,selected); storageAvailable = true; }
+    function savePreference(key,value) {
+      try { localStorage.setItem(key,value); storageAvailable = true; }
       catch { storageAvailable = false; }
       reflectPreference();
+    }
+    choices.onchange = event => {
+      selected = validColor(event.target.value);
+      savePreference(colorKey,selected);
+    };
+    positions.onchange = event => {
+      position = validPosition(event.target.value);
+      savePreference(positionKey,position);
     };
     const renderOptions = () => {
       for (const k of switches) pref('#'+k).checked = options[k];
@@ -1243,9 +1266,12 @@
         options=loadOptions();
         renderOptions();
       }
-      if (event.key !== colorKey && event.key !== null) return;
-      selected = validColor(event.newValue);
-      reflectPreference();
+      if (event.key===colorKey || event.key===null) selected=validColor(event.newValue);
+      if (event.key===positionKey || event.key===null) {
+        position=validPosition(event.newValue);
+        if (dialog.open) placeDialog();
+      }
+      if (event.key===colorKey || event.key===positionKey || event.key===null) reflectPreference();
     });
     const cleanup=pref('#receiptManager'), list=pref('#receiptList'), review=pref('#reviewDelete');
     const deletion=pref('#deleteReview'), result=pref('#receiptStatus');
@@ -1660,6 +1686,21 @@
       $('#editor').hidden=false;
       refresh();
     }
+    function placeDialog() {
+      // The rendered edge already includes the client's UI scale. Never squeeze
+      // the dialog to fit or change the saved preference during a fallback.
+      const panel = position==='ship' && g.lcOpen!==false && innerWidth>innerHeight
+        ? start.closest('#LeftContent') : null;
+      const rect = panel?.getBoundingClientRect();
+      const fits = rect && rect.width>0 && rect.height>0 && rect.right>0 &&
+        rect.bottom>0 && rect.top<innerHeight && getComputedStyle(panel).visibility==='visible' &&
+        rect.right+dialogWidth<=document.documentElement.clientWidth;
+      dialog.classList.toggle('beside-ship',Boolean(fits));
+      if (fits) {
+        const edge = rect.right+'px';
+        if (dialog.style.getPropertyValue('--ship-edge')!==edge) dialog.style.setProperty('--ship-edge',edge);
+      } else dialog.style.removeProperty('--ship-edge');
+    }
     function open() {
       try {
         const c = context(client());
@@ -1707,6 +1748,7 @@
           base.pending && base.type===2 && c.targets.some(t=>t.id===base.tid) ? String(base.tid) : '';
         choose();
         dialog.showModal();
+        placeDialog();
         dialog.scrollTop=0;
         target.focus({preventScroll:true});
       } catch (e) { notice('DCR · '+e.message,true); }
@@ -1842,7 +1884,8 @@
           start.title = title;
           start.setAttribute('aria-label',title);
         }
-        if (!dialog.open) placeButton();
+        if (dialog.open) placeDialog();
+        else placeButton();
       } catch(e) {
         if (dialog.open) checkDraft(client(),null);
         unmount();
@@ -1857,6 +1900,7 @@
     g.registerPlugin({loadship:schedule,showmap:schedule,loadmap:schedule,processload:onTurnLoad,
       showsummary:schedule,loaddashboard:schedule,showdashboard:schedule,loadplanet:schedule,loadstarbase:schedule},'DarianDirectCargoRelay');
     window.addEventListener('resize',schedule);
+    window.addEventListener('vgap:scalechange',schedule);
     setInterval(()=>{ if (!document.hidden && (g.shipScreenOpen || !start.hidden || dialog.open)) schedule(); },REFRESH_INTERVAL_MS);
     schedule();
   }

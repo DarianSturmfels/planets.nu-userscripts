@@ -1,5 +1,11 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 1.2.0
+
+- Choose **Centered** (default) or **Next to ship panel** under **Transfer dialog position** in DCR Settings. The choice is saved for all games in this browser.
+- Align the dialog with the top of the map and the right edge of the scaled ship panel. Temporarily center it if the full dialog does not fit, then restore its position when space permits.
+- Update the offline demo, guide and layout tests. Transfer rules, warnings and order handling are unchanged.
+
 ## 1.1.0
 
 - Open DCR Settings directly in the Classic or Modern dashboard. Keep automatic saving, the version and fighter receipt management on the page.

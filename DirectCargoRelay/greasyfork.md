@@ -2,7 +2,7 @@
 
 Darian’s Direct Cargo Relay lets you send resources from your planet to another player’s ship at the same location. One of your ships acts as the relay. You can enter the full amount at once, even when it exceeds the relay’s cargo capacity.
 
-**Version 1.1.0** adds dashboard settings and keeps transfer buttons in place as you adjust amounts. Fighter transfers and automatic fighter purchases remain optional **BETA** features, disabled by default.
+**Version 1.2.0** lets you open the transfer dialog next to the ship panel or keep it centered. Fighter transfers and automatic fighter purchases remain optional **BETA** features, disabled by default.
 
 ## Design philosophy and intended use
 
@@ -25,7 +25,7 @@ Install the script with a userscript manager such as Tampermonkey and reload [Pl
 3. Choose the target ship. Enter whole numbers, use the 1, 10, 100 and 1,000 step buttons, or click **Max** for a resource.
 4. Check the target limits and **Free on relay**. If prompted, reduce the amounts or tick **I accept the risk of loss**. In a live turn, click **Apply** to save the order through the game client. In a simulation, click **Apply locally**.
 
-For repeated clicks, keep the pointer on the same step button. In narrow windows the minus and plus buttons share the space equally. If all eight buttons no longer fit on one line, the plus buttons move below the minus buttons. The dialog opens 10 pixels below the top of the browser’s content area and can grow to within 10 pixels of the bottom. The line above the rows is reserved for capacity advice. As amounts change, warnings and actions below the rows can move down or up. On shorter screens, scroll down to review all warnings before applying the order.
+For repeated clicks, keep the pointer on the same step button. In narrow windows the minus and plus buttons share the space equally. If all eight buttons no longer fit on one line, the plus buttons move below the minus buttons. The line above the rows is reserved for capacity advice. As amounts change, warnings and actions below the rows can move down or up. On shorter screens, scroll down to review all warnings before applying the order.
 
 Neutronium, Duranium, Tritanium, Molybdenum, Supplies and Clans are available where the game supports them. Enable the other resources separately in Settings. If your game client lacks a required function for an optional resource, its row names the missing function. Other supported resources remain available.
 
@@ -59,6 +59,13 @@ The client may keep local edits in its turn cache. Reload the game to start over
 In both **Modern** and **Classic**, select **DCR Settings** directly below **Game Settings** in the left dashboard menu. If the sidebar is hidden, look for the shortcut at the start of the overview.
 
 The Modern dashboard shows the transfer button’s up arrow and globe beside **DCR Settings**. Classic shows only **DCR Settings »**. Under **Icon color**, Lime (default) and Cyan update the transfer button and dashboard entry together. **Planets.nu gray** uses the dashboard’s own text and icon colors in the menu and the Unload button’s color on the ship. Your choice applies to all games in this browser. The settings open directly in the dashboard and save automatically. The installed version appears at the bottom of the page. Select another dashboard item to leave. If the sidebar is hidden, select the overview shortcut again to collapse the settings.
+
+**Transfer dialog position** appears directly below **Icon color**. Choose where the dialog opens:
+
+- **Centered** (default) centers the dialog horizontally, 10 pixels below the top of the browser’s content area.
+- **Next to ship panel** places the dialog flush against the right edge of the ship panel and the top of the map in the desktop landscape view. DCR accounts for the game’s interface scale. If the panel is unavailable or less than 860 pixels remain to its right, the dialog temporarily returns to the centered position. It moves back automatically when there is enough room.
+
+Both positions leave at least 10 pixels at the bottom. Resizing the window keeps the current draft and your saved preference.
 
 **Additional transfer options** are off by default. Unavailable rows show the reason. Disabled options hide the corresponding rows. Enabling these options increases the complexity of orders and cancellations. Always check free cargo and fuel space, the available MegaCredit balance, matching torpedo types and other planned transfers with the recipient.
 
