@@ -84,6 +84,8 @@ test('release files share a single version, code and public description', () => 
   assert.ok(shared);
   assert.equal(shared[1].trim(), read('greasyfork.md').trim());
   assert.match(shared[1], /select \*\*DCR Settings\*\* directly below/);
+  assert.match(shared[1], /\*\*Transfer dialog position\*\*/);
+  assert.match(shared[1], /\*\*Next to ship panel\*\*/);
   assert.match(script, /class="dashboard-link-label">DCR Settings<\/span>/);
   assert.match(script, /#dcr-settings\.dashboard-link\s*\{white-space:nowrap\}/);
   assert.match(shared[1], /always responsible for confirming/);

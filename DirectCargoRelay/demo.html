@@ -18,6 +18,7 @@ article b{display:block;font-size:18px;margin:6px 0}
 small{font-size:14px;color:#a8bed2}
 
 #LeftContent{width:min(400px,100%);background:#101010;border:1px solid #39556b;border-radius:6px;overflow:hidden}
+#LeftContent.on-map{position:fixed;top:0;left:0;z-index:2;transform-origin:top left;border-radius:0 0 6px 0}
 #ShipScreen{padding:9px 12px;color:#c2d0df;font-size:13px;border-bottom:1px solid #30363a}
 #rNavTop{height:40px;line-height:40px;background:linear-gradient(#222,#000);color:#9cc;font-size:12px}
 #rNavTop::before{content:'«';padding:0 3px 0 8px;float:left;color:#999;font-size:15px}
@@ -68,7 +69,7 @@ td:last-child{color:#7ee3dd;font-weight:600}footer{margin-top:20px}#summary{font
 @media(max-width:600px){body>main{padding-top:12px}article{padding:9px}table{font-size:13px}th{font-size:11px}section{gap:6px}}
 </style></head>
 <body><main>
-<nav><span class="tag">Offline demo · 1.1.0</span><select id="example" aria-label="Scenario">
+<nav><span class="tag">Offline demo · 1.2.0</span><select id="example" aria-label="Scenario">
 <option value="base">NFC → empty LDSF</option><option value="fighter">Fighters · reserve and purchase</option><option value="invalid">Fighters · inconsistent receipt</option><option value="paused">Fighters · unresolved purchase</option><option value="overbase">Fighters · overfull mining station</option><option value="torp">Torpedoes · unknown launchers</option><option value="qt">Quantum torpedoes · existing stock</option><option value="mc">MegaCredits · hard limit</option><option value="conflict">Exclusive target · another relay</option><option value="full">Full LDSF · empty fuel tank</option><option value="partial">LDSF with 300 KT on board</option><option value="switch">Cancel a saved transfer · two ships</option><option value="mixed">Mixed order · keep MC and torpedoes</option><option value="unknown">Unknown target load</option><option value="returns">Return risk · cargo and fuel</option>
 </select></nav>
 <h1>Darian’s Direct Cargo Relay</h1>
@@ -85,7 +86,7 @@ td:last-child{color:#7ee3dd;font-weight:600}footer{margin-top:20px}#summary{font
 <div id="LeftContent" class="BoxContent ShipScreen"><div id="ShipScreen">#31 NFC · Relay &nbsp; / &nbsp; Ship screen</div>
 <div id="rNavTop"><div class="rNavRight">›</div><div id="readyCheckBox">☑</div><div class="rNavLeft">‹</div><div class="reports" hidden>▤<span>2</span></div><div class="warnings">⚠<span>1</span></div><div id="unallbottom" title="Unload"><i class="fas fa-long-arrow-alt-down"></i><i class="fas fa-globe-americas"></i></div><div id="foreigntransfer" hidden>↗</div><div id="sendtomultisim" title="Battle Simulator"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2h2v5H3zm3-1h2v5H6zm3 1h2v4H9zm3 1h2v5h-2zM2 7h6v2H5v1h4V7h2v2h3v2l-2 2v3H5v-3l-3-3z"/></svg></div></div></div>
 <div id="options"><label><input id="warnOn" type="checkbox" checked> Warning</label><label><input id="reportOn" type="checkbox"> Reports</label><label><input id="transferOn" type="checkbox"> Transfer icon</label></div>
-<p>Choose DCR Settings above to configure transfers. Select Turn overview to return. Demo settings and receipts last until you reload this page. Click the globe with the up arrow below the ship name to transfer cargo.</p></div>
+<p>Choose DCR Settings above to configure transfers and dialog position. Select Turn overview to return. Demo settings and receipts last until you reload this page. Click the globe with the up arrow below the ship name to transfer cargo.</p></div>
 <table><thead><tr><th>Resource</th><th>Planet / base</th><th>On the relay</th><th>In this order</th></tr></thead><tbody id="data"></tbody></table>
 <footer><strong id="summary" aria-live="polite"></strong><button id="restart">Reset scenario</button></footer>
 <p><small>This offline example never connects to a game. Next predicted turn illustrates a single transfer within known limits. It omits movement, other orders and the rest of the host sequence.</small></p>
@@ -315,7 +316,7 @@ reset();
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      1.1.0
+// @version      1.2.0
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -1212,6 +1213,7 @@ reset();
     } catch (e) { console.warn('DCR: Reopen the ship screen',e); }
   }
 
+  const dialogWidth = 860;
   const css = `
     :host{all:initial;color-scheme:dark}
     *{box-sizing:border-box}
@@ -1219,9 +1221,11 @@ reset();
     dialog,#notice{font:14px/1.4 "Segoe UI",sans-serif;color:#e5f1fc;font-variant-numeric:tabular-nums}
     /* Anchor the top independently of the order, including before a target is selected. */
     dialog{position:fixed;inset:10px 0 auto;margin:0 auto;
-      padding:0;width:min(860px,96vw);max-width:96vw;max-height:calc(100dvh - 20px);
+      padding:0;width:min(${dialogWidth}px,96vw);max-width:96vw;max-height:calc(100dvh - 20px);
       scrollbar-gutter:stable;overflow-anchor:none;
       background:#0b1826;border:1px solid #456581;border-radius:13px;box-shadow:0 12px 60px #010811c9;overflow:auto;overscroll-behavior:contain}
+    dialog.beside-ship{inset:0 auto auto var(--ship-edge);margin:0;max-height:calc(100dvh - 10px);
+      border-radius:0 0 13px 0}
     dialog::backdrop{background:#010812ac}
     header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
     header,footer{padding:14px 20px;background:#102438}
@@ -1329,7 +1333,8 @@ reset();
     *{box-sizing:border-box}
     [hidden]{display:none!important}
     h3,summary{font-size:1em;font-weight:600;margin:0 0 8px}
-    #choices{display:flex;flex-wrap:wrap;gap:8px 26px}
+    #choices,#positions{display:flex;flex-wrap:wrap;gap:8px 26px}
+    #positionTitle{margin-top:16px}
     label,.custom{display:flex;align-items:center;gap:8px;min-height:30px}
     label,summary,button:enabled{cursor:pointer}
     input,button{font:inherit}
@@ -1419,8 +1424,10 @@ reset();
     const relayIcon = '<i aria-hidden="true" class="fas fa-long-arrow-alt-up"></i>' +
       '<i aria-hidden="true" class="fas fa-globe-americas"></i>';
     start.innerHTML = relayIcon;
-    // Keep the existing browser-wide icon choice across upgrades.
+    // Layout preferences are independent of the order snapshot and transfer options.
     const colorKey = ID + '.iconColor';
+    const positionKey = ID + '.dialogPosition';
+    const validPosition = value => value==='ship' ? 'ship' : 'centered';
     const palette = new Map([
       ['lime', ['Lime', '#dbff87']],
       ['cyan', ['Cyan', '#00ffff']],
@@ -1428,8 +1435,11 @@ reset();
     ]);
     const defaultColor = 'lime';
     const validColor = key => palette.has(key) ? key : defaultColor;
-    let selected = defaultColor, storageAvailable = true;
-    try { selected = validColor(localStorage.getItem(colorKey)); }
+    let selected = defaultColor, position = 'centered', storageAvailable = true;
+    try {
+      selected = validColor(localStorage.getItem(colorKey));
+      position = validPosition(localStorage.getItem(positionKey));
+    }
     catch { storageAvailable = false; }
 
     const pane = document.createElement('div');
@@ -1446,6 +1456,11 @@ reset();
     prefs.innerHTML = `<style>${settingsCss}</style>
         <h3 id="colorTitle">Icon color</h3>
         <div id="choices" role="radiogroup" aria-labelledby="colorTitle"></div>
+        <h3 id="positionTitle">Transfer dialog position</h3>
+        <div id="positions" role="radiogroup" aria-labelledby="positionTitle">
+          <label><input type="radio" name="dialog-position" value="centered"> Centered</label>
+          <label><input type="radio" name="dialog-position" value="ship"> Next to ship panel</label>
+        </div>
         <section id="options">
           <h3>Additional transfer options</h3>
           <label><input type="checkbox" id="megacredits"> Enable MegaCredits transfers</label>
@@ -1485,8 +1500,9 @@ reset();
         <small id="scriptVersion"></small>`;
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    pref('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.1.0');
+    pref('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.2.0');
     const choices = pref('#choices');
+    const positions = pref('#positions');
     for (const [key,[name,color]] of palette) {
       const row = document.createElement('label');
       row.style.setProperty('--swatch',color);
@@ -1521,15 +1537,23 @@ reset();
       nativeColor(document.getElementById('unallbottom'));
       paintIcon();
       choices.querySelector('[value='+selected+']').checked = true;
+      positions.querySelector('[value='+position+']').checked = true;
       note.textContent = storageAvailable
         ? 'Changes are saved automatically for all games in this browser.'
         : 'Storage unavailable. This choice lasts until you reload the page.';
     }
-    choices.onchange = event => {
-      selected = validColor(event.target.value);
-      try { localStorage.setItem(colorKey,selected); storageAvailable = true; }
+    function savePreference(key,value) {
+      try { localStorage.setItem(key,value); storageAvailable = true; }
       catch { storageAvailable = false; }
       reflectPreference();
+    }
+    choices.onchange = event => {
+      selected = validColor(event.target.value);
+      savePreference(colorKey,selected);
+    };
+    positions.onchange = event => {
+      position = validPosition(event.target.value);
+      savePreference(positionKey,position);
     };
     const renderOptions = () => {
       for (const k of switches) pref('#'+k).checked = options[k];
@@ -1557,9 +1581,12 @@ reset();
         options=loadOptions();
         renderOptions();
       }
-      if (event.key !== colorKey && event.key !== null) return;
-      selected = validColor(event.newValue);
-      reflectPreference();
+      if (event.key===colorKey || event.key===null) selected=validColor(event.newValue);
+      if (event.key===positionKey || event.key===null) {
+        position=validPosition(event.newValue);
+        if (dialog.open) placeDialog();
+      }
+      if (event.key===colorKey || event.key===positionKey || event.key===null) reflectPreference();
     });
     const cleanup=pref('#receiptManager'), list=pref('#receiptList'), review=pref('#reviewDelete');
     const deletion=pref('#deleteReview'), result=pref('#receiptStatus');
@@ -1974,6 +2001,21 @@ reset();
       $('#editor').hidden=false;
       refresh();
     }
+    function placeDialog() {
+      // The rendered edge already includes the client's UI scale. Never squeeze
+      // the dialog to fit or change the saved preference during a fallback.
+      const panel = position==='ship' && g.lcOpen!==false && innerWidth>innerHeight
+        ? start.closest('#LeftContent') : null;
+      const rect = panel?.getBoundingClientRect();
+      const fits = rect && rect.width>0 && rect.height>0 && rect.right>0 &&
+        rect.bottom>0 && rect.top<innerHeight && getComputedStyle(panel).visibility==='visible' &&
+        rect.right+dialogWidth<=document.documentElement.clientWidth;
+      dialog.classList.toggle('beside-ship',Boolean(fits));
+      if (fits) {
+        const edge = rect.right+'px';
+        if (dialog.style.getPropertyValue('--ship-edge')!==edge) dialog.style.setProperty('--ship-edge',edge);
+      } else dialog.style.removeProperty('--ship-edge');
+    }
     function open() {
       try {
         const c = context(client());
@@ -2021,6 +2063,7 @@ reset();
           base.pending && base.type===2 && c.targets.some(t=>t.id===base.tid) ? String(base.tid) : '';
         choose();
         dialog.showModal();
+        placeDialog();
         dialog.scrollTop=0;
         target.focus({preventScroll:true});
       } catch (e) { notice('DCR · '+e.message,true); }
@@ -2156,7 +2199,8 @@ reset();
           start.title = title;
           start.setAttribute('aria-label',title);
         }
-        if (!dialog.open) placeButton();
+        if (dialog.open) placeDialog();
+        else placeButton();
       } catch(e) {
         if (dialog.open) checkDraft(client(),null);
         unmount();
@@ -2171,6 +2215,7 @@ reset();
     g.registerPlugin({loadship:schedule,showmap:schedule,loadmap:schedule,processload:onTurnLoad,
       showsummary:schedule,loaddashboard:schedule,showdashboard:schedule,loadplanet:schedule,loadstarbase:schedule},'DarianDirectCargoRelay');
     window.addEventListener('resize',schedule);
+    window.addEventListener('vgap:scalechange',schedule);
     setInterval(()=>{ if (!document.hidden && (g.shipScreenOpen || !start.hidden || dialog.open)) schedule(); },REFRESH_INTERVAL_MS);
     schedule();
   }
@@ -2390,4 +2435,10 @@ reset();
    See the License for the specific language governing permissions and
    limitations under the License.
 */
+</script><script>
+// Move the sample ship to the same corner as the game panel while the dialog is open.
+const transferDialog=el('darian-direct-cargo-relay').shadowRoot.querySelector('dialog');
+transferDialog.addEventListener('beforetoggle',event=>{
+  el('LeftContent').classList.toggle('on-map',event.newState==='open');
+});
 </script></body></html>
