@@ -216,6 +216,33 @@ for (const [width,height] of [[1920,1080],[1366,768],[1024,680],[800,900],[520,8
   });
 }
 
+test('cloak advice follows target selection below the rows without shifting transfer buttons',async t=>{
+  const page=await openDemo(t);
+  await page.evaluate(()=>{
+    const getHull=vgap.getHull;
+    vgap.getHull=id=>id===a.t.hullid ? {...getHull(id),cancloak:true} : getHull(id);
+    a.t.iscloaked=true;
+    a.u.hullid=3;
+    a.rst.ships.push(a.u);
+    vgap.plugin.processload();
+  });
+  await page.locator('#dcr-transfer-button').click();
+  const advice=page.locator('#advice');
+  await page.selectOption('#target','91');
+  const before=await positions(page);
+  assert.ok(await advice.isHidden());
+  await page.selectOption('#target','88');
+  assert.match(await advice.innerText(),/target ship is cloaked/);
+  const rows=await page.locator('#rows').boundingBox();
+  assert.ok((await advice.boundingBox()).y>=rows.y+rows.height);
+  assert.deepEqual(await positions(page),before);
+  await page.getByRole('button',{name:'Duranium +1',exact:true}).click();
+  assert.ok(await page.locator('#apply').isEnabled());
+  assert.deepEqual(await positions(page),before);
+  await page.selectOption('#target','91');
+  assert.ok(await advice.isHidden());
+});
+
 test('the dialog uses all but 10 px at each edge before it needs to scroll',async t=>{
   const page=await openDemo(t,1280,1440);
   await page.selectOption('#example','unknown');

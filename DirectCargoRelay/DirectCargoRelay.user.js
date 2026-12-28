@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      1.2.0
+// @version      1.2.1
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -130,7 +130,7 @@
     const here = g.shipsAt(s.x,s.y);
     if (!Array.isArray(here)) throw Error('Incompatible game client. Expected a list of nearby ships.');
     const targets = here.filter(t => t.id > 0 && t.ownerid > 0 && t.ownerid !== s.ownerid &&
-      !t.fakeid && !t.iscloaked && sameSpot(s,t) && !g.sh.isPod(t) &&
+      !t.fakeid && sameSpot(s,t) && !g.sh.isPod(t) &&
       !EXCLUDED_TARGET_HULLS.has(t.hullid) && g.getHull(t.hullid));
     if (!targets.length) return null;
     const keys = goods.filter(k => k === fuel ? g.gameUsesFuel() :
@@ -600,6 +600,7 @@
     const conflict = conflicts(a,t);
     return {known,used,usedFuel,cargo:h.cargo,tank:h.fueltank,relay:relaySpace(a.g,a.s),
       room:h.cargo-used, fuelRoom:h.fueltank-usedFuel, blocked, conflict, torpKnown,
+      canCloak:h.cancloak===true,
       mcKnown, mcRoom:Math.max(0,10000-(mcKnown ? t.megacredits : 0))};
   }
   // The shortfall describes a complete return, not a predicted loss. The
@@ -694,11 +695,12 @@
       : 'Limits assume an empty '+where+'. Check free space with the recipient.';
   }
 
-  // Only warn about resources in the current order. Blocking errors and
-  // receipt recovery messages remain visible even with an empty draft.
+  // Target advice applies as soon as a ship is selected. Resource notices
+  // depend on the amounts in the current order.
   function transferNotices(d,check) {
     const {a,qty,cap}=d;
     const info=[], notes=[], spaces=[];
+    if (cap.canCloak) notes.push('⚠ The transfer will fail if the target ship is cloaked at the time of transfer.');
     if (check.load>0) spaces.push('cargo hold');
     if (qty[fuel]>0) spaces.push('fuel tank');
     if (spaces.length) info.push(capacityNotice(cap.known,spaces.join(' and ')));
@@ -1185,7 +1187,7 @@
         <small id="scriptVersion"></small>`;
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    pref('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.2.0');
+    pref('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.2.1');
     const choices = pref('#choices');
     const positions = pref('#positions');
     for (const [key,[name,color]] of palette) {

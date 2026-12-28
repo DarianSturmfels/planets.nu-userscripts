@@ -687,6 +687,35 @@ for (const known of [false,true]) test('MC hard ceiling, independent of cargo, f
   cancel();
   assert.deepEqual([p.megacredits,s.megacredits,s.transfermegacredits],[15000,1234,0]);
 });
+test('a visible cloaked ship can be the sole target and only hull capability triggers advice',()=>{
+  for (const known of [false,true]) {
+    for (const iscloaked of [false,true]) {
+      const {g,t,s,order,apply,inspect,transferNotices}=setup({known});
+      t.iscloaked=iscloaked;
+      const getHull=g.getHull;
+      g.getHull=id=>id===t.hullid ? {...getHull(id),cancloak:true} : getHull(id);
+      const d=order(0);
+      const notes=()=>transferNotices(d,inspect(d)).notes;
+      assert.deepEqual([...notes()],['⚠ The transfer will fail if the target ship is cloaked at the time of transfer.']);
+      d.qty.duranium=1;
+      assert.equal(notes().length,1);
+      assert.equal(inspect(d).confirmRisk,false);
+      apply(d);
+      assert.equal(s.transfertargetid,t.id);
+      assert.equal(s.transferduranium,1);
+    }
+  }
+});
+
+test('Web Cloak alone does not trigger the regular cloak warning',()=>{
+  const {g,t,order,inspect,transferNotices}=setup();
+  const getHull=g.getHull;
+  t.iscloaked=true;
+  g.getHull=id=>id===t.hullid ? {...getHull(id),cancloak:false,special:'Web Cloak'} : getHull(id);
+  const d=order(1);
+  assert.equal(transferNotices(d,inspect(d)).notes.length,0);
+});
+
 test('notices follow the actual order, including edits and clearing all quantities',()=>{
   const {t,s,options,edit,inspect,transferNotices}=advanced('torpedoes');
   t.fullinfo=false;

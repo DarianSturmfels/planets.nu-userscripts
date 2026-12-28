@@ -69,7 +69,7 @@ td:last-child{color:#7ee3dd;font-weight:600}footer{margin-top:20px}#summary{font
 @media(max-width:600px){body>main{padding-top:12px}article{padding:9px}table{font-size:13px}th{font-size:11px}section{gap:6px}}
 </style></head>
 <body><main>
-<nav><span class="tag">Offline demo · 1.2.0</span><select id="example" aria-label="Scenario">
+<nav><span class="tag">Offline demo · 1.2.1</span><select id="example" aria-label="Scenario">
 <option value="base">NFC → empty LDSF</option><option value="fighter">Fighters · reserve and purchase</option><option value="invalid">Fighters · inconsistent receipt</option><option value="paused">Fighters · unresolved purchase</option><option value="overbase">Fighters · overfull mining station</option><option value="torp">Torpedoes · unknown launchers</option><option value="qt">Quantum torpedoes · existing stock</option><option value="mc">MegaCredits · hard limit</option><option value="conflict">Exclusive target · another relay</option><option value="full">Full LDSF · empty fuel tank</option><option value="partial">LDSF with 300 KT on board</option><option value="switch">Cancel a saved transfer · two ships</option><option value="mixed">Mixed order · keep MC and torpedoes</option><option value="unknown">Unknown target load</option><option value="returns">Return risk · cargo and fuel</option>
 </select></nav>
 <h1>Darian’s Direct Cargo Relay</h1>
@@ -316,7 +316,7 @@ reset();
 // ==UserScript==
 // @name         Planets.nu – Darian's Direct Cargo Relay
 // @namespace    darian_sturmfels/planets.nu/direct-cargo-relay
-// @version      1.2.0
+// @version      1.2.1
 // @author       Darian_Sturmfels
 // @homepageURL  https://github.com/DarianSturmfels/planets.nu-userscripts/tree/main/DirectCargoRelay
 // @supportURL   https://greasyfork.org/en/scripts/611277-planets-nu-darian-s-direct-cargo-relay/feedback
@@ -445,7 +445,7 @@ reset();
     const here = g.shipsAt(s.x,s.y);
     if (!Array.isArray(here)) throw Error('Incompatible game client. Expected a list of nearby ships.');
     const targets = here.filter(t => t.id > 0 && t.ownerid > 0 && t.ownerid !== s.ownerid &&
-      !t.fakeid && !t.iscloaked && sameSpot(s,t) && !g.sh.isPod(t) &&
+      !t.fakeid && sameSpot(s,t) && !g.sh.isPod(t) &&
       !EXCLUDED_TARGET_HULLS.has(t.hullid) && g.getHull(t.hullid));
     if (!targets.length) return null;
     const keys = goods.filter(k => k === fuel ? g.gameUsesFuel() :
@@ -915,6 +915,7 @@ reset();
     const conflict = conflicts(a,t);
     return {known,used,usedFuel,cargo:h.cargo,tank:h.fueltank,relay:relaySpace(a.g,a.s),
       room:h.cargo-used, fuelRoom:h.fueltank-usedFuel, blocked, conflict, torpKnown,
+      canCloak:h.cancloak===true,
       mcKnown, mcRoom:Math.max(0,10000-(mcKnown ? t.megacredits : 0))};
   }
   // The shortfall describes a complete return, not a predicted loss. The
@@ -1009,11 +1010,12 @@ reset();
       : 'Limits assume an empty '+where+'. Check free space with the recipient.';
   }
 
-  // Only warn about resources in the current order. Blocking errors and
-  // receipt recovery messages remain visible even with an empty draft.
+  // Target advice applies as soon as a ship is selected. Resource notices
+  // depend on the amounts in the current order.
   function transferNotices(d,check) {
     const {a,qty,cap}=d;
     const info=[], notes=[], spaces=[];
+    if (cap.canCloak) notes.push('⚠ The transfer will fail if the target ship is cloaked at the time of transfer.');
     if (check.load>0) spaces.push('cargo hold');
     if (qty[fuel]>0) spaces.push('fuel tank');
     if (spaces.length) info.push(capacityNotice(cap.known,spaces.join(' and ')));
@@ -1500,7 +1502,7 @@ reset();
         <small id="scriptVersion"></small>`;
     // Fall back to the packaged @version in the offline demo and managers without GM_info.
     const installedVersion = typeof GM_info !== 'undefined' && GM_info?.script?.version;
-    pref('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.2.0');
+    pref('#scriptVersion').textContent = 'Version ' + (installedVersion || '1.2.1');
     const choices = pref('#choices');
     const positions = pref('#positions');
     for (const [key,[name,color]] of palette) {

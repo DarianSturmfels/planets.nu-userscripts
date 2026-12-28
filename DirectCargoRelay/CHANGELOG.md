@@ -1,5 +1,10 @@
 # Darian’s Direct Cargo Relay changelog
 
+## 1.2.1
+
+- Allow visible cloaked ships as transfer targets, including when the only eligible ship is cloaked.
+- Show a non-blocking warning below the resource rows when the selected hull can cloak.
+
 ## 1.2.0
 
 - Choose **Centered** (default) or **Next to ship panel** under **Transfer dialog position** in DCR Settings. The choice is saved for all games in this browser.
